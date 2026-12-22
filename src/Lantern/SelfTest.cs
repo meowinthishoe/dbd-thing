@@ -55,6 +55,9 @@ internal static class SelfTest
         {
             main.Add(new ChatMessage("Yuki", "ハロー、よろしく", "Japanese", "hello, nice to meet you"));
             main.Add(new ChatMessage("Piotr", "dobra gra, dzięki", "Polish", "good game, thanks"));
+            var sent = Shot.Take(new PixelRect(0, 0, 520, 200)) ?? throw new InvalidOperationException("no picture of the screen");
+            main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0));
+            Need(main.PictureCard.IsVisible && main.PictureView.Source is not null, "last picture sent");
             string[] names = ["home", "maps", "lobby", "chat", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
@@ -68,6 +71,8 @@ internal static class SelfTest
             Need(main.MapList.Items.Count > 0 && ((MapRow)main.MapList.Items[0]).Map.Id == "rancid-abattoir", "search");
             main.Search.Clear();
             main.ShowPage(0);
+            main.Engine.ChatChanged();
+            Need(!main.PictureCard.IsVisible && main.PictureView.Source is null, "the picture of another area stays");
             return "drawn, search works";
         });
 

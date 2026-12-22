@@ -59,6 +59,7 @@ public partial class MainWindow : Window
             GameText.Text = seen ? "Game found" : "Game not running";
         };
         _engine.Message += Add;
+        _engine.PictureSent += ShowPicture;
         _engine.LobbyChanged += ShowLobby;
         _engine.Log.Added += e => Dispatcher.BeginInvoke(() =>
         {
@@ -173,6 +174,14 @@ public partial class MainWindow : Window
         while (_messages.Count > 200) _messages.RemoveAt(_messages.Count - 1);
     }
 
+    /// <summary>Exactly what went to the service, so a badly marked area can be seen.</summary>
+    internal void ShowPicture(Shot? shot, string note)
+    {
+        PictureView.Source = shot?.ToImage();
+        PictureNote.Text = $"{DateTime.Now:HH:mm}   {note}";
+        PictureCard.Visibility = shot is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private static string Size(long bytes) => bytes < 1024 ? $"{bytes} B" : $"{bytes / 1024} KB";
 
     // ---------------------------------------------------------------- settings
@@ -245,6 +254,7 @@ public partial class MainWindow : Window
         {
             s.ChatOn = ChatOnBox.IsChecked == true;
             _engine.ChatChanged();
+            ShowTexts();
             if (s.ChatOn && (_engine.StoredKey.Length == 0 || !s.ChatArea.IsUsable)) ShowPage(3);      // straight to the missing step
         }
         _engine.Save();
@@ -312,6 +322,7 @@ public partial class MainWindow : Window
         TextSizeText.Text = $"Text size: {s.ChatTextSize}";
         SecondsText.Text = $"Visible for {s.ChatSeconds} s";
         LimitText.Text = $"At most {s.DailyLimit} requests a day";
+        NoMessages.Text = s.ChatOn ? "No messages yet. They show up here when somebody writes in the lobby or after a match." : "Messages show up here once chat translation is on.";
         AreaState.Text = s.ChatArea.IsUsable ? "Marked. Do it again if lines are cut off or you moved the chat." : "Open the game with the chat visible, then drag a box around it.";
         ServiceNote.Text = s.Service == "claude"
             ? "Needs an API key from the Claude Console. The key is billed separately from a Claude plan. Max and Ultra plans include monthly API credit you can link under Settings > Billing on claude.ai; Free and Pro do not."
@@ -371,6 +382,12 @@ public partial class MainWindow : Window
         finally { TestButton.IsEnabled = true; }
 
         void Say(string text, Brush colour) { KeyState.Text = text; KeyState.Foreground = colour; }
+    }
+
+    private void MarkAgainClicked(object sender, RoutedEventArgs e)
+    {
+        ShowPage(3);                                            // says there when the game was not found
+        MarkClicked(sender, e);
     }
 
     private async void MarkClicked(object sender, RoutedEventArgs e)

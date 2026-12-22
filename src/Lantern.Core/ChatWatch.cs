@@ -150,19 +150,29 @@ public sealed class RequestBudget(TimeSpan minGap, int perDay)
     public bool MaySend(DateTime now)
     {
         Roll(now);
-        return Used < PerDay && now >= _next && now >= _quiet;
+        return Used < PerDay && Wait(now) == TimeSpan.Zero;
     }
 
     public bool DayIsUsedUp(DateTime now) { Roll(now); return Used >= PerDay; }
 
     public void Sent(DateTime now) { Roll(now); Used++; _next = now + minGap; }
 
-    /// <summary>Nothing new in the picture: wait longer each time, up to a minute with the chat there, 5 without any.</summary>
-    public void Answered(DateTime now, bool anyMessage, bool anyNew)
+    /// <summary>
+    /// Nothing new in the picture: wait longer each time. Never for long, because only a new line of text gets this far,
+    /// and the next one may be a real message that is gone when the lobby is.
+    /// </summary>
+    public void Answered(DateTime now, bool anyNew)
     {
         _failed = 0;
-        _empty = anyNew ? 0 : Math.Min(_empty + 1, 6);
-        _quiet = _empty == 0 ? DateTime.MinValue : now + TimeSpan.FromSeconds(Math.Min(anyMessage ? 60 : 300, 15 * Math.Pow(2, _empty - 1)));
+        _empty = anyNew ? 0 : Math.Min(_empty + 1, 3);
+        _quiet = now + TimeSpan.FromSeconds(10 * _empty);
+    }
+
+    /// <summary>How long until the next picture may go out, apart from the cap per day.</summary>
+    public TimeSpan Wait(DateTime now)
+    {
+        var until = _next > _quiet ? _next : _quiet;
+        return until > now ? until - now : TimeSpan.Zero;
     }
 
     /// <summary>Another screen: what was empty before says nothing about it.</summary>

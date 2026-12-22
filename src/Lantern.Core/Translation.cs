@@ -330,6 +330,29 @@ public sealed class ClaudeTranslator(HttpClient http, string key, string model) 
     }
 }
 
+/// <summary>What the Home page says about the chat.</summary>
+public static class ChatNotes
+{
+    /// <summary>Below the last picture that was sent.</summary>
+    public static string Picture(string service, int messages) => messages switch
+    {
+        0 => $"{service} found no messages in it. If the chat is missing or cut off here, mark the chat area again.",
+        1 => $"{service} found 1 message in it.",
+        _ => $"{service} found {messages} messages in it.",
+    };
+
+    /// <param name="found">Messages in the last answer; null when there was none yet.</param>
+    /// <param name="held">How long a new line still has to wait; null when there is no new line.</param>
+    public static string Reading(bool hasText, int? found, TimeSpan? held, int sentToday)
+    {
+        var what = !hasText ? "No chat text in the marked area."
+            : held is { } wait && wait > TimeSpan.Zero ? $"New text in the marked area. The next picture goes out in {Math.Ceiling(wait.TotalSeconds):0} s."
+            : found == 0 ? "Reading the chat, but there were no messages in the last picture."
+            : "Reading the chat.";
+        return $"{what} {sentToday} {(sentToday == 1 ? "picture" : "pictures")} sent today.";
+    }
+}
+
 /// <summary>Remembers what was shown, so a message that is still on screen does not come up again.</summary>
 public sealed class ChatHistory
 {

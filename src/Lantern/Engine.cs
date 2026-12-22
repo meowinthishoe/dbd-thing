@@ -48,6 +48,8 @@ internal sealed class Engine : IDisposable
     public event Action<Light, string>? ChatStatus;
     public event Action<bool>? GameSeen;
     public event Action<ChatMessage>? Message;
+    /// <summary>The last picture that was sent and what came of it; null when it no longer says anything. Kept in memory only.</summary>
+    public event Action<Shot?, string>? PictureSent;
 
     public Engine(Dispatcher ui, string home)
     {
@@ -374,6 +376,8 @@ internal sealed class Engine : IDisposable
     // ---------------------------------------------------------------- chat
 
     private bool _asking;
+    private int _round;                    // counts changes of area, language, service: an answer from before is not wanted any more
+    private int? _found;                   // messages in the last answer
 
     public string StoredKey => Settings.Service == "claude" ? Settings.ClaudeKey : Settings.GeminiKey;
 
@@ -383,7 +387,10 @@ internal sealed class Engine : IDisposable
 
     public void ChatChanged()
     {
+        _round++;
+        _found = null;
         _keyProblem = _trouble = null;
+        PictureSent?.Invoke(null, "");
         _watch.Reset();
         _history.Clear();
         Budget.NewScreen();
@@ -422,7 +429,7 @@ internal sealed class Engine : IDisposable
         });
         if (!Settings.ChatOn || Settings.ChatArea != marked) return;        // switched off or marked anew while the picture was taken
         if (_trouble is not null) ChatStatus?.Invoke(Light.Trouble, _trouble);
-        else ChatStatus?.Invoke(Light.On, _watch.HasText ? $"Reading the chat. {Budget.Used} pictures sent today." : $"No chat text in the marked area. {Budget.Used} pictures sent today.");
+        else ChatStatus?.Invoke(_found == 0 ? Light.Waiting : Light.On, ChatNotes.Reading(_watch.HasText, _found, changed ? Budget.Wait(DateTime.Now) : null, Budget.Used));
         // Looked away while the picture was taken? Then it may show something else: never send it.
         if (shot is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;
         _watch.MarkSent();
@@ -434,6 +441,8 @@ internal sealed class Engine : IDisposable
     private async Task Ask(Shot shot)
     {
         _asking = true;
+        var round = _round;
+        var service = Settings.Service == "claude" ? "Claude" : "Gemini";
         try
         {
             Budget.Sent(DateTime.Now);
@@ -447,9 +456,12 @@ internal sealed class Engine : IDisposable
             {
                 throw new TranslateException(TranslateProblem.NoConnection, "The service took too long.");
             }
+            if (round != _round) return;                        // the same text is sent again for the new settings
             _trouble = null;
+            _found = seen.Count;
+            PictureSent?.Invoke(shot, ChatNotes.Picture(service, seen.Count));
             var fresh = _history.Add(seen);
-            Budget.Answered(DateTime.Now, seen.Count > 0, fresh.Count > 0);
+            Budget.Answered(DateTime.Now, fresh.Count > 0);
             foreach (var m in fresh)
             {
                 Message?.Invoke(m);
@@ -459,7 +471,9 @@ internal sealed class Engine : IDisposable
         }
         catch (TranslateException e)
         {
+            if (round != _round) return;
             _trouble = e.Message;
+            PictureSent?.Invoke(shot, e.Message);
             // read the same text again after the wait, unless the service will not answer this picture anyway
             if (e.Problem is not (TranslateProblem.Refused or TranslateProblem.BadAnswer)) _watch.TakeBack();
             if (e.Problem is TranslateProblem.BadKey or TranslateProblem.BadModel) _keyProblem = e.Message;

@@ -54,8 +54,18 @@
               <CheckBox x:Name="ChatOnBox" Grid.Column="1" Content="Translate the chat" VerticalAlignment="Center" Click="SettingClicked"/>
             </Grid>
           </Border>
+          <Border x:Name="PictureCard" Style="{StaticResource CardBox}" Visibility="Collapsed">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,16,0">
+                <TextBlock Text="Last picture sent" Style="{StaticResource H2}"/>
+                <TextBlock x:Name="PictureNote" Style="{StaticResource Body}" Margin="0,8,0,10"/>
+                <Image x:Name="PictureView" MaxHeight="170" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left"/>
+              </StackPanel>
+              <Button Grid.Column="1" Content="Mark chat area" Click="MarkAgainClicked" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
           <TextBlock Text="Translated messages" Style="{StaticResource H2}" Margin="0,10,0,10"/>
-          <TextBlock x:Name="NoMessages" Style="{StaticResource Body}" Text="Messages show up here once chat translation is on."/>
+          <TextBlock x:Name="NoMessages" Style="{StaticResource Body}"/>
           <ItemsControl x:Name="Messages">
             <ItemsControl.ItemTemplate><DataTemplate>
               <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,9">

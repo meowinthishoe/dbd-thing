@@ -163,8 +163,9 @@ public class ChatTests
         b.Sent(t);
         Assert.False(b.MaySend(t.AddSeconds(5)));
         Assert.True(b.MaySend(t.AddSeconds(6)));
-        b.Answered(t, anyMessage: false, anyNew: false);
-        Assert.False(b.MaySend(t.AddSeconds(14)));
+        b.Answered(t, anyNew: false);
+        Assert.False(b.MaySend(t.AddSeconds(9)));
+        Assert.Equal(1, b.Wait(t.AddSeconds(9)).TotalSeconds);
         b.Refused(t, TimeSpan.FromSeconds(60));
         Assert.False(b.MaySend(t.AddSeconds(59)));
         Assert.True(b.MaySend(t.AddSeconds(60)));
@@ -178,11 +179,13 @@ public class ChatTests
     {
         var t = new DateTime(2026, 12, 22, 12, 0, 0);
         var b = new RequestBudget(TimeSpan.FromSeconds(6), 1000);
-        for (var i = 0; i < 10; i++) b.Answered(t, anyMessage: true, anyNew: false);
-        Assert.False(b.MaySend(t.AddSeconds(59)));
-        Assert.True(b.MaySend(t.AddSeconds(60)));
-        for (var i = 0; i < 10; i++) b.Answered(t, anyMessage: false, anyNew: false);
-        Assert.False(b.MaySend(t.AddSeconds(299)));
+        for (var i = 0; i < 10; i++) b.Answered(t, anyNew: false);
+        Assert.False(b.MaySend(t.AddSeconds(29)));
+        Assert.True(b.MaySend(t.AddSeconds(30)));                   // never longer: the next line may be a real message
+        b.Answered(t, anyNew: true);
+        Assert.True(b.MaySend(t));
+        b.Answered(t, anyNew: false);
+        Assert.False(b.MaySend(t.AddSeconds(9)));
         b.NewScreen();
         Assert.True(b.MaySend(t));
 
@@ -191,6 +194,18 @@ public class ChatTests
         b.NewScreen();                                             // what the service asked for still counts
         Assert.False(b.MaySend(t.AddSeconds(29)));
         Assert.True(b.MaySend(t.AddSeconds(30)));
+    }
+
+    [Fact]
+    public void The_home_page_says_when_nothing_was_found()
+    {
+        Assert.Contains("Gemini found no messages", ChatNotes.Picture("Gemini", 0));
+        Assert.Equal("Claude found 1 message in it.", ChatNotes.Picture("Claude", 1));
+        Assert.Equal("Reading the chat. 1 picture sent today.", ChatNotes.Reading(true, null, null, 1));
+        Assert.Equal("Reading the chat. 2 pictures sent today.", ChatNotes.Reading(true, 3, TimeSpan.Zero, 2));
+        Assert.StartsWith("Reading the chat, but there were no messages", ChatNotes.Reading(true, 0, null, 2));
+        Assert.Contains("goes out in 13 s.", ChatNotes.Reading(true, 0, TimeSpan.FromSeconds(12.2), 2));
+        Assert.StartsWith("No chat text", ChatNotes.Reading(false, 0, null, 2));
     }
 
     // --- new lines of text, on drawn pictures -------------------------------------------------------

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.1 - 2026-12-22
+
+- Chat: a new message no longer waits up to 5 minutes after pictures without any messages. It now waits 30 seconds at most.
+- The Home page shows the last picture that was sent and how many messages were found in it, so you can see when the chat area is marked in the wrong place.
+- The chat status says when no messages were found, and when a new line is waiting to be sent.
+- Changing the language, the service or the chat area while a picture is being read no longer brings up the old answer.
+
 ## 0.13.0 - 2026-12-22
 
 - Lobby: the map that is on your screen when you create a lobby now reaches the others. A map read before the host has answered is no longer lost either.
