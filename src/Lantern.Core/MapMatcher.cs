@@ -1,0 +1,100 @@
+namespace Lantern.Core;
+
+/// <param name="Score">How well the name fits, 0–1.</param>
+/// <param name="RealmSeen">The realm line under the name was read too – then one look is enough.</param>
+public sealed record MapMatch(MapInfo Map, double Score, bool RealmSeen);
+
+/// <summary>Finds the map whose name is among recognised text lines.</summary>
+public static class MapMatcher
+{
+    private const double MinName = 0.82;
+    private const double MinRealm = 0.75;
+    private const int ShortName = 7;       // names this short ("The Game") also occur in ordinary text
+
+    private sealed record Entry(MapInfo Map, string Key, string RealmKey);
+
+    private static readonly Entry[] Entries =
+        MapCatalog.All.Select(m => new Entry(m, NameText.Split(m.Name).Key, NameText.Key(m.Realm))).ToArray();
+
+    public static MapMatch? Find(IReadOnlyList<string> lines)
+    {
+        MapMatch? best = null;
+        var keys = lines.Select(NameText.Key).ToArray();
+
+        void Try(string text, int first, int last)
+        {
+            var (key, variant) = NameText.Split(text);
+            if (key.Length < 5) return;
+            foreach (var e in Entries)
+            {
+                if (e.Map.Variant != variant && HasVariant(e.Key, variant)) continue;
+                if (e.Map.Variant != variant && e.Map.Variant != 1) continue;
+                var score = NameText.Similarity(key, e.Key);
+                if (score < MinName) continue;
+                var realm = keys.Where((_, i) => i < first || i > last)
+                                .Any(k => NameText.Similarity(k, e.RealmKey) >= MinRealm);
+                if (e.Key.Length <= ShortName && !realm) continue;
+                // The numeral is one thin stroke: a full name that fits better always wins over it
+                if (best is null || (score + (realm ? 0.1 : 0)) > best.Score + (best.RealmSeen ? 0.1 : 0))
+                    best = new MapMatch(e.Map, score, realm);
+            }
+        }
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            Try(lines[i], i, i);
+            if (i + 1 < lines.Count) Try(lines[i] + " " + lines[i + 1], i, i + 1);     // long names can wrap
+        }
+        return best;
+    }
+
+    private static bool HasVariant(string key, int variant) => Entries.Any(e => e.Key == key && e.Map.Variant == variant);
+
+    /// <summary>The map a picture's file name or caption stands for ("Rpd East Wing", "Preschool 4", "Coal Tower II").</summary>
+    public static MapInfo? FromLabel(string label)
+    {
+        var (key, variant) = NameText.Split(label);
+        if (key.Length < 4) return null;
+        MapInfo? best = null;
+        var bestScore = 0.85;
+        foreach (var e in Entries)
+        {
+            if (e.Map.Variant != variant) continue;
+            foreach (var k in e.Map.Aliases.Select(NameText.Key).Append(e.Key))
+            {
+                var score = NameText.Similarity(key, k);
+                if (score > bestScore) (best, bestScore) = (e.Map, score);
+            }
+        }
+        return best;
+    }
+}
+
+/// <summary>
+/// Decides from look to look: a name with its realm counts at once, a name alone only when the same one was read
+/// in one of the two looks before.
+/// </summary>
+public sealed class MapVote
+{
+    private string? _before, _last;
+
+    public MapInfo? Push(MapMatch? match)
+    {
+        var id = match?.Map.Id;
+        var agreed = match is not null && (match.RealmSeen || id == _last || id == _before);
+        (_before, _last) = (_last, id);
+        return agreed ? match!.Map : null;
+    }
+}
+
+/// <summary>The big button at the bottom right exists only outside a trial (lobby, search, result screen).</summary>
+public static class MenuWords
+{
+    private static readonly HashSet<string> Words = ["PLAY", "READY", "CANCEL", "CONTINUE"];
+
+    public static bool Any(IEnumerable<string> lines) => lines.Any(l =>
+    {
+        var words = l.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length is 1 or 2 && Words.Contains(NameText.Key(words[0]));     // the logo beside it may read as a word
+    });
+}

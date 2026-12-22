@@ -1,0 +1,236 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Lantern;
+
+/// <summary>An ordinary transparent window on top. Clicks go through it and it never takes the focus from the game.</summary>
+internal abstract class OverlayWindow : Window
+{
+    private PixelRect _at;
+
+    protected OverlayWindow()
+    {
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        Focusable = false;
+        IsHitTestVisible = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Width = Height = 10;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var h = new WindowInteropHelper(this).Handle;
+        Native.SetWindowLongPtrW(h, Native.ExStyle,
+            Native.GetWindowLongPtrW(h, Native.ExStyle) | Native.ExTransparent | Native.ExNoActivate | Native.ExToolWindow);
+    }
+
+    public void ShowAt(PixelRect r)
+    {
+        if (!IsVisible) { Show(); _at = default; }
+        if (r == _at) return;
+        _at = r;
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.Topmost, r.X, r.Y, r.Width, r.Height, Native.NoActivate);
+    }
+}
+
+internal static class Pictures
+{
+    public static BitmapSource? Load(string path, int decodeHeight = 0)
+    {
+        try
+        {
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            b.CreateOptions = BitmapCreateOptions.IgnoreImageCache | BitmapCreateOptions.IgnoreColorProfile;
+            if (decodeHeight > 0) b.DecodePixelHeight = decodeHeight;
+            b.UriSource = new Uri(path);
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch (Exception e) when (e is NotSupportedException or System.IO.IOException or System.IO.FileFormatException or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}
+
+internal sealed class MapOverlay : OverlayWindow
+{
+    private readonly Image _image = new() { Stretch = Stretch.Uniform };
+    private readonly TextBlock _note = new()
+    {
+        Foreground = Brushes.White, FontSize = 13, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+        Effect = new DropShadowEffect { ShadowDepth = 0, BlurRadius = 4, Opacity = 1 },
+    };
+
+    public MapOverlay()
+    {
+        Title = "Lantern map";
+        var g = new DockPanel();
+        DockPanel.SetDock(_note, Dock.Bottom);
+        g.Children.Add(_note);
+        g.Children.Add(_image);
+        Content = g;
+    }
+
+    public double Aspect { get; private set; } = 0.9;
+
+    public void Set(BitmapSource picture, string note, int opacity)
+    {
+        _image.Source = picture;
+        Aspect = (double)picture.PixelWidth / picture.PixelHeight;
+        _note.Text = note;
+        _note.Visibility = note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Opacity = opacity / 100.0;
+    }
+}
+
+internal sealed class ChatOverlay : OverlayWindow
+{
+    private readonly StackPanel _lines = new() { VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(0.5) };
+
+    public ChatOverlay()
+    {
+        Title = "Lantern translations";
+        Content = _lines;
+        _clock.Tick += (_, _) => Expire();
+        _clock.Start();
+    }
+
+    public bool HasLines => _lines.Children.Count > 0;
+
+    public void Add(ChatMessage m, int size, int seconds)
+    {
+        var text = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = size, Foreground = Brushes.White };
+        text.Inlines.Add(new System.Windows.Documents.Run(m.Language + "  ") { Foreground = Look.Amber, FontSize = size * 0.8 });
+        if (m.Player.Length > 0) text.Inlines.Add(new System.Windows.Documents.Run(m.Player + ": ") { Foreground = Brushes.LightGray });
+        text.Inlines.Add(new System.Windows.Documents.Run(m.Translation) { FontWeight = FontWeights.SemiBold });
+        _lines.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(215, 16, 18, 22)), CornerRadius = new CornerRadius(4), Padding = new Thickness(9, 4, 9, 5),
+            Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = text, Tag = DateTime.Now.AddSeconds(seconds),
+        });
+        while (_lines.Children.Count > 8) _lines.Children.RemoveAt(0);
+    }
+
+    public void Clear() => _lines.Children.Clear();
+
+    private void Expire()
+    {
+        while (_lines.Children.Count > 0 && _lines.Children[0] is Border { Tag: DateTime end } && end < DateTime.Now) _lines.Children.RemoveAt(0);
+    }
+}
+
+/// <summary>The map in a normal window, for a second screen: then nothing at all is drawn over the game.</summary>
+internal sealed class MapWindow : Window
+{
+    private readonly Image _image = new() { Stretch = Stretch.Uniform, Margin = new Thickness(8) };
+
+    public MapWindow()
+    {
+        Title = "Lantern map";
+        Width = 520; Height = 600;
+        ShowActivated = false;
+        Background = Look.Ground;
+        Icon = Look.Icon;
+        Content = _image;
+    }
+
+    public void Set(BitmapSource picture, string name) { _image.Source = picture; Title = name; }
+}
+
+internal static class Look
+{
+    public static readonly SolidColorBrush Amber = Frozen("#F2A33A");
+    public static readonly SolidColorBrush Ground = Frozen("#121417");
+    public static readonly SolidColorBrush Good = Frozen("#6BBF7B");
+    public static readonly SolidColorBrush Bad = Frozen("#E4685D");
+    public static readonly SolidColorBrush Quiet = Frozen("#8D949E");
+    public static BitmapFrame Icon { get; } = BitmapFrame.Create(new Uri("pack://application:,,,/lantern.ico"));
+
+    private static SolidColorBrush Frozen(string s)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));
+        b.Freeze();
+        return b;
+    }
+}
+
+/// <summary>Marking the chat on a still picture of the game: drag a box, Enter or Save keeps it, Esc cancels.</summary>
+internal sealed class AreaPicker : Window
+{
+    private readonly PixelRect _game;
+    private readonly Canvas _canvas = new() { Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Cross };
+    private readonly System.Windows.Shapes.Rectangle _box = new() { Stroke = Look.Amber, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromArgb(40, 242, 163, 58)), Visibility = Visibility.Collapsed };
+    private readonly Button _save = new() { Content = "Save this area", IsEnabled = false, Margin = new Thickness(10, 0, 0, 0) };
+    private Point _from;
+
+    public Area Picked { get; private set; }
+
+    public AreaPicker(Shot shot, PixelRect game)
+    {
+        _game = game;
+        Title = "Mark the chat";
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        Topmost = true;
+        Background = Brushes.Black;
+        _canvas.Children.Add(_box);
+        var cancel = new Button { Content = "Cancel", Margin = new Thickness(10, 0, 0, 0) };
+        cancel.Click += (_, _) => DialogResult = false;
+        _save.Click += (_, _) => DialogResult = true;
+        var bar = new Border
+        {
+            Background = Look.Ground, CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 24, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { new TextBlock { Text = "Drag a box around the chat, a little wider than the longest line.", Foreground = Brushes.White, FontSize = 15, VerticalAlignment = VerticalAlignment.Center }, _save, cancel },
+            },
+        };
+        Content = new Grid { Children = { new Image { Source = shot.ToImage(), Stretch = Stretch.Fill }, _canvas, bar } };
+        _canvas.MouseLeftButtonDown += (_, e) => { _from = e.GetPosition(_canvas); _canvas.CaptureMouse(); Draw(_from); };
+        _canvas.MouseMove += (_, e) => { if (_canvas.IsMouseCaptured) Draw(e.GetPosition(_canvas)); };
+        _canvas.MouseLeftButtonUp += (_, _) => _canvas.ReleaseMouseCapture();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Escape) DialogResult = false;
+            if (e.Key == System.Windows.Input.Key.Enter && _save.IsEnabled) DialogResult = true;
+        };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.Topmost, _game.X, _game.Y, _game.Width, _game.Height, 0);
+    }
+
+    private void Draw(Point to)
+    {
+        double w = _canvas.ActualWidth, h = _canvas.ActualHeight;
+        double x0 = Math.Clamp(Math.Min(_from.X, to.X), 0, w), x1 = Math.Clamp(Math.Max(_from.X, to.X), 0, w);
+        double y0 = Math.Clamp(Math.Min(_from.Y, to.Y), 0, h), y1 = Math.Clamp(Math.Max(_from.Y, to.Y), 0, h);
+        Canvas.SetLeft(_box, x0); Canvas.SetTop(_box, y0);
+        _box.Width = x1 - x0; _box.Height = y1 - y0;
+        _box.Visibility = Visibility.Visible;
+        Picked = new Area(x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h);
+        _save.IsEnabled = Picked.IsUsable;
+    }
+}

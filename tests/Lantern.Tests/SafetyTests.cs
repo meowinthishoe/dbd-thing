@@ -1,0 +1,110 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Text.RegularExpressions;
+using Lantern.Core;
+
+namespace Lantern.Tests;
+
+/// <summary>
+/// The promises on the Safety page, enforced. Anything that would let the program touch the game's process, read or
+/// send input, or talk to another address makes the build fail, so no release can contain it by accident.
+/// </summary>
+public partial class SafetyTests
+{
+    /// <summary>The complete list of Windows functions the program may call directly.</summary>
+    private static readonly string[] AllowedCalls =
+    [
+        "ClientToScreen", "FindWindowExW", "GetClientRect", "GetForegroundWindow", "GetWindowLongPtrW", "GetWindowTextW", "IsIconic",
+        "RegisterHotKey", "SetWindowLongPtrW", "SetWindowPos", "UnregisterHotKey",
+    ];
+
+    private static readonly string[] Forbidden =
+    [
+        "OpenProcess", "ReadProcessMemory", "WriteProcessMemory", "VirtualAllocEx", "CreateRemoteThread", "GetProcAddress", "LoadLibrary", "NativeLibrary",
+        "SetWindowsHookEx", "SetWinEventHook", "GetAsyncKeyState", "GetKeyState", "GetKeyboardState", "RegisterRawInputDevices", "XInputGetState",
+        "SendInput", "SendKeys", "keybd_event", "mouse_event", "SetCursorPos", "PostMessage", "SendMessage", "AttachThreadInput", "SetForegroundWindow",
+        "GetProcessesByName", "GetProcessById", "GetProcesses", "SetWindowDisplayAffinity", "Registry", "runas", "schtasks", "powershell", "cmd.exe",
+        "Assembly.Load", "LibraryImport", "GetDelegateForFunctionPointer", "TcpClient", "UdpClient", "Sockets.", "WebClient", "HttpListener",
+    ];
+
+    private static string Root()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null && !File.Exists(Path.Combine(d.FullName, "Directory.Build.props"))) d = d.Parent;
+        return d?.FullName ?? throw new InvalidOperationException("repository not found");
+    }
+
+    private static IEnumerable<(string Name, string Text)> Sources() =>
+        Directory.EnumerateFiles(Path.Combine(Root(), "src"), "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".xaml", StringComparison.Ordinal))
+            .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p is "obj" or "bin"))
+            .Select(f => (Path.GetFileName(f), File.ReadAllText(f)));
+
+    [Fact]
+    public void Direct_calls_into_Windows_are_exactly_the_known_ones()
+    {
+        var found = Sources().SelectMany(s => Import().Matches(s.Text).Select(m => (s.Name, Call: m.Groups[1].Value))).ToList();
+        Assert.All(found, f => Assert.Equal("Native.cs", f.Name));
+        Assert.Equal(AllowedCalls, found.Select(f => f.Call).Order(StringComparer.Ordinal));
+        Assert.Equal(AllowedCalls.Length, Sources().Sum(s => s.Text.Split("[DllImport(").Length - 1));
+    }
+
+    [Fact]
+    public void Nothing_that_touches_the_game_or_input_appears_in_the_source()
+    {
+        foreach (var (name, text) in Sources())
+            foreach (var word in Forbidden)
+                Assert.False(Comments().Replace(text, "").Contains(word, StringComparison.Ordinal), $"{name} contains {word}");
+    }
+
+    /// <summary>The same on the finished program (its path in LANTERN_PROGRAM; the build sets it).</summary>
+    [Fact]
+    public void The_finished_program_imports_only_the_known_functions()
+    {
+        if (Environment.GetEnvironmentVariable("LANTERN_PROGRAM") is not { Length: > 0 } folder) return;
+        var imports = new List<string>();
+        foreach (var file in new[] { "Lantern.dll", "Lantern.Core.dll" })
+        {
+            using var pe = new PEReader(File.OpenRead(Path.Combine(folder, file)));
+            var md = pe.GetMetadataReader();
+            foreach (var h in md.MethodDefinitions)
+            {
+                var import = md.GetMethodDefinition(h).GetImport();
+                if (!import.Module.IsNil) imports.Add(md.GetString(import.Name) is { Length: > 0 } n ? n : md.GetString(md.GetMethodDefinition(h).Name));
+            }
+            foreach (var r in md.MemberReferences)
+                Assert.DoesNotContain(md.GetString(md.GetMemberReference(r).Name), Forbidden);
+        }
+        Assert.Equal(AllowedCalls, imports.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Only_three_hosts_are_reachable()
+    {
+        Assert.Equal(["api.anthropic.com", "generativelanguage.googleapis.com", "hens333.com"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
+        // one HttpClient in the whole program, and it is the guarded one
+        var clients = Sources().Where(s => s.Text.Contains("SocketsHttpHandler", StringComparison.Ordinal) || s.Text.Contains("new HttpClient(", StringComparison.Ordinal)).Select(s => s.Name);
+        Assert.Equal(["Net.cs"], clients);
+    }
+
+    [Fact]
+    public void Programs_are_never_started_except_browser_and_folder()
+    {
+        var starts = Sources().SelectMany(s => s.Text.Split('\n').Where(l => l.Contains("Process.Start", StringComparison.Ordinal)).Select(l => (s.Name, l.Trim()))).ToList();
+        Assert.Equal(2, starts.Count);
+        Assert.All(starts, s => Assert.Equal("MainWindow.xaml.cs", s.Name));
+    }
+
+    [Fact]
+    public void Never_asks_for_administrator_rights()
+    {
+        Assert.Contains("level=\"asInvoker\" uiAccess=\"false\"", File.ReadAllText(Path.Combine(Root(), "src", "Lantern", "app.manifest")));
+        Assert.Contains("PrivilegesRequired=lowest", File.ReadAllText(Path.Combine(Root(), "installer", "lantern.iss")));
+    }
+
+    [GeneratedRegex(@"\[DllImport\([^\]]*\)\]\s*(?:\[return:[^\]]*\]\s*)?public static extern [\w?]+ (\w+)\(")]
+    private static partial Regex Import();
+
+    [GeneratedRegex(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline)]
+    private static partial Regex Comments();
+}

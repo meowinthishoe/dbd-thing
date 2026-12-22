@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The only third-party package in the program: Google's Skia (MIT/BSD), to turn WebP pictures into PNG.
+         Pinned by version and SHA-512 in packages.lock.json. -->
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+  </ItemGroup>
+</Project>

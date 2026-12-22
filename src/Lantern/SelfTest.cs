@@ -1,0 +1,176 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using SkiaSharp;
+
+namespace Lantern;
+
+/// <summary>
+/// Lantern.exe --selftest folder: checks the finished program on a real Windows (used by the build before a release).
+/// A window of its own plays the game: it shows a map name, then a menu button. No network, no real game.
+/// </summary>
+internal static class SelfTest
+{
+    public static async Task<bool> Run(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var results = new Dictionary<string, string>();
+        var good = true;
+
+        async Task Check(string name, Func<Task<string>> what)
+        {
+            try { results[name] = "ok: " + await what(); }
+            catch (Exception e) { results[name] = "FAILED: " + e; good = false; }
+        }
+
+        var data = Path.Combine(folder, "data");
+        await Check("keys are encrypted by Windows", () =>
+        {
+            const string key = "test-key-123";
+            var stored = Vault.Lock(key);
+            Need(!stored.Contains(key) && Vault.Open(stored) == key, "round trip");
+            Need(Vault.Open("bm9uc2Vuc2U=") == "", "damaged entry");
+            return Task.FromResult("round trip");
+        });
+
+        MainWindow? main = null;
+        Window? game = null;
+        await Check("window opens", async () =>
+        {
+            foreach (var (id, colour) in new[] { ("coal-tower", SKColors.MediumPurple), ("dead-sands", SKColors.SandyBrown), ("rancid-abattoir", SKColors.SeaGreen) })
+                foreach (var style in CalloutLibrary.Styles)
+                    new CalloutLibrary(Path.Combine(data, "callouts"), PictureConverter.ToPng).Save(style, MapCatalog.ById(id)!, Drawing(colour));
+            main = new MainWindow(data);
+            main.Show();
+            await Task.Delay(1500);
+            return main.VersionText.Text;
+        });
+        if (main is null) return Done();
+
+        await Check("pages", async () =>
+        {
+            main.Add(new ChatMessage("Yuki", "ハロー、よろしく", "Japanese", "hello, nice to meet you"));
+            main.Add(new ChatMessage("Piotr", "dobra gra, dzięki", "Polish", "good game, thanks"));
+            string[] names = ["home", "maps", "chat", "safety"];
+            for (var i = 0; i < names.Length; i++)
+            {
+                main.ShowPage(i);
+                await Task.Delay(500);
+                Save(main.Root, Path.Combine(folder, names[i] + ".png"));
+            }
+            main.ShowPage(0);
+            return "drawn";
+        });
+
+        await Check("text recognition is there", () => { Need(main.Engine.CanRead, "Windows has no recognition language installed"); return Task.FromResult("yes"); });
+
+        await Check("map appears and goes away by itself", async () =>
+        {
+            var name = new TextBlock { Text = "COAL TOWER II", FontFamily = new FontFamily("Segoe UI Light"), FontSize = 34, Foreground = new SolidColorBrush(Color.FromRgb(215, 215, 215)) };
+            var realm = new TextBlock { Text = "THE MACMILLAN ESTATE", FontSize = 18, Foreground = new SolidColorBrush(Color.FromRgb(120, 120, 120)) };
+            var banner = new StackPanel { Children = { name, new Border { Height = 1, Width = 460, Background = Brushes.Gray, HorizontalAlignment = HorizontalAlignment.Left }, realm }, Margin = new Thickness(60, 0, 0, 90), VerticalAlignment = VerticalAlignment.Bottom };
+            var button = new TextBlock { Text = "CONTINUE", FontSize = 26, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(0, 0, 60, 60), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed };
+            game = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Left = 0, Top = 0, Width = 1000, Height = 700, Topmost = true, Background = Scenery(), Content = new Grid { Children = { banner, button } } };
+            game.Show();
+            var handle = new WindowInteropHelper(game).Handle;
+            GameWindow.Stand = () => GameWindow.From(handle) is { } g ? g with { InFront = true } : null;
+
+            await Until(() => main.Engine.CurrentMap?.Id == "coal-tower-ii", 15, "map was not recognised");
+            await Until(() => Overlay() is { IsVisible: true }, 5, "overlay is not visible");
+            var overlay = Overlay()!;
+            var h = new WindowInteropHelper(overlay).Handle;
+            var ex = Native.GetWindowLongPtrW(h, Native.ExStyle);
+            Need((ex & Native.ExTransparent) != 0 && (ex & Native.ExNoActivate) != 0, "overlay must let clicks through");
+            await Task.Delay(600);
+            File.WriteAllBytes(Path.Combine(folder, "overlay.png"), Shot.Take(GameWindow.From(handle)!.Bounds)!.ToPng());
+
+            main.Engine.ToggleMap();
+            Need(!overlay.IsVisible, "shortcut hides");
+            await Task.Delay(2500);
+            Need(main.Engine.CurrentMap is null, "stays hidden after the shortcut although the name is still on screen");
+            main.Engine.ToggleMap();
+            Need(overlay.IsVisible, "shortcut shows again");
+
+            banner.Visibility = Visibility.Collapsed;
+            await Task.Delay(2500);
+            Need(main.Engine.CurrentMap is not null, "stays during the match");
+            button.Visibility = Visibility.Visible;
+            await Until(() => main.Engine.CurrentMap is null, 15, "map did not go away in the menu");
+            Need(!overlay.IsVisible, "overlay hidden");
+            return "recognised, shown, hidden";
+        });
+
+        await Check("nothing went online", () =>
+        {
+            var log = main.Engine.Log.Snapshot();
+            Need(log.Length == 0, string.Join(", ", log.Select(l => l.Host)));
+            return Task.FromResult("no connection");
+        });
+
+        game?.Close();
+        main.Close();
+        await Check("no errors in the background", () =>
+        {
+            var file = Path.Combine(data, "errors.txt");
+            Need(!File.Exists(file), File.Exists(file) ? File.ReadAllText(file) : "");
+            return Task.FromResult("none");
+        });
+        return Done();
+
+        bool Done()
+        {
+            File.WriteAllText(Path.Combine(folder, "result.json"), JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            return good;
+        }
+    }
+
+    private static MapOverlay? Overlay() => Application.Current.Windows.OfType<MapOverlay>().FirstOrDefault();
+
+    private static void Need(bool ok, string what) { if (!ok) throw new InvalidOperationException(what); }
+
+    private static async Task Until(Func<bool> ready, int seconds, string otherwise)
+    {
+        for (var i = 0; i < seconds * 10; i++) { if (ready()) return; await Task.Delay(100); }
+        throw new InvalidOperationException(otherwise);
+    }
+
+    /// <summary>A restless dark background, so the reading is tested on more than flat colour.</summary>
+    private static ImageBrush Scenery()
+    {
+        const int w = 500, h = 350;
+        var random = new Random(7);
+        var p = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var v = 38 + 22 * Math.Sin(x / 17.0) * Math.Cos(y / 11.0) + random.Next(22);
+                var i = (y * w + x) * 4;
+                (p[i], p[i + 1], p[i + 2], p[i + 3]) = ((byte)(v * 0.6), (byte)v, (byte)(v * 0.8), 255);
+            }
+        return new ImageBrush(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, p, w * 4)) { Stretch = Stretch.Fill };
+    }
+
+    private static byte[] Drawing(SKColor colour)
+    {
+        using var b = new SKBitmap(600, 660);
+        b.Erase(new SKColor(40, 42, 66));
+        using (var c = new SKCanvas(b)) using (var paint = new SKPaint { Color = colour }) c.DrawRect(80, 80, 440, 480, paint);
+        using var image = SKImage.FromBitmap(b);
+        using var d = image.Encode(SKEncodedImageFormat.Png, 100);
+        return d.ToArray();
+    }
+
+    private static void Save(FrameworkElement e, string path)
+    {
+        var target = new RenderTargetBitmap((int)e.ActualWidth, (int)e.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        target.Render(e);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(target));
+        using var f = File.Create(path);
+        png.Save(f);
+    }
+}

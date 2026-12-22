@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+publish/
+.vs/
+*.user
+# Callout pictures belong to their authors: they are downloaded on your PC, never stored in this repository
+callouts/
