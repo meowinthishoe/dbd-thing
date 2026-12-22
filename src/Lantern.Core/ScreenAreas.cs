@@ -30,16 +30,43 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 /// <summary>Where the map picture goes, in pixels.</summary>
 public static class OverlayPlacement
 {
-    public static PixelRect Map(PixelRect game, string corner, int sizePercent, double aspect, int margin)
+    /// <summary>Presets for the place, as shares of the free room around the picture.</summary>
+    public static readonly IReadOnlyDictionary<string, (int X, int Y)> Presets = new Dictionary<string, (int, int)>
     {
-        var h = Math.Max(80, game.Height * Math.Clamp(sizePercent, 10, 100) / 100);
-        var w = (int)(h * Math.Clamp(aspect, 0.2, 5));
-        var x = corner.EndsWith("Left", StringComparison.Ordinal) ? game.X + margin : game.Right - w - margin;
-        var y = corner.StartsWith("Top", StringComparison.Ordinal) ? game.Y + margin
-              : corner.StartsWith("Bottom", StringComparison.Ordinal) ? game.Bottom - h - margin
-              : game.Y + (game.Height - h) / 2;
-        return new PixelRect(x, y, w, h);
+        ["TopLeft"] = (0, 0), ["TopRight"] = (100, 0), ["MiddleLeft"] = (0, 50), ["MiddleRight"] = (100, 50), ["BottomRight"] = (100, 100), ["BottomLeft"] = (0, 100),
+    };
+
+    /// <summary>The size of a picture after turning it: the box around it grows so that no corner is cut off.</summary>
+    public static (double Width, double Height) Turned(double width, double height, int degrees)
+    {
+        var a = degrees * Math.PI / 180;
+        double cos = Math.Abs(Math.Cos(a)), sin = Math.Abs(Math.Sin(a));
+        return (width * cos + height * sin, width * sin + height * cos);
     }
+
+    /// <param name="placeX">0 = left edge, 100 = right edge</param>
+    /// <param name="placeY">0 = top edge, 100 = bottom edge</param>
+    public static PixelRect Map(PixelRect game, int placeX, int placeY, int sizePercent, double aspect, int degrees, int margin)
+    {
+        double h = Math.Max(80, game.Height * Math.Clamp(sizePercent, 10, 100) / 100);
+        var (w, turned) = Turned(h * Math.Clamp(aspect, 0.2, 5), h, degrees);
+        double roomW = game.Width - 2 * margin, roomH = game.Height - 2 * margin;
+        var shrink = Math.Min(1, Math.Min(roomW / w, roomH / turned));
+        (w, turned) = (w * shrink, turned * shrink);
+        return new PixelRect(
+            game.X + margin + (int)Math.Round((roomW - w) * Math.Clamp(placeX, 0, 100) / 100),
+            game.Y + margin + (int)Math.Round((roomH - turned) * Math.Clamp(placeY, 0, 100) / 100),
+            Math.Max(1, (int)w), Math.Max(1, (int)turned));
+    }
+
+    /// <summary>What automatic reading would lose behind the picture: the overlay is part of what a screen copy sees.</summary>
+    public static (bool Name, bool Menu) Covers(PixelRect map, PixelRect game) =>
+        (Overlap(map, NameText(game)), Overlap(map, Area.MenuButton.On(game)));
+
+    // the words themselves sit in the lower left part of the area that is searched for them
+    private static PixelRect NameText(PixelRect game) => new Area(0, 0.70, 0.45, 0.28).On(game);
+
+    private static bool Overlap(PixelRect a, PixelRect b) => a.X < b.Right && b.X < a.Right && a.Y < b.Bottom && b.Y < a.Bottom;
 
     /// <summary>The translations sit right above the chat, or below it when there is no room. They never cover it.</summary>
     public static PixelRect Chat(PixelRect game, PixelRect chat)

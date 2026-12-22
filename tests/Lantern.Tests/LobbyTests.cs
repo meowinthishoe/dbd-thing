@@ -1,0 +1,311 @@
+using System.Net;
+using System.Text;
+using Lantern.Core;
+
+namespace Lantern.Tests;
+
+public class LobbyTests
+{
+    private DateTime _now = new(2026, 12, 22, 20, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>A relay in memory. Like the real one it hands every text to everyone, the sender included.</summary>
+    private sealed class Room
+    {
+        public readonly List<Wire> Wires = [];
+        public readonly List<string> Sent = [];
+        public bool Refuse;
+        public void Say(string text) { Sent.Add(text); foreach (var w in Wires.Where(w => w.Up).ToList()) w.Hear(text); }
+    }
+
+    private sealed class Wire(Room room) : ILobbyWire
+    {
+        public bool Up;
+        public event Action<string>? Received;
+        public event Action<bool>? Connected;
+        public void Start() { room.Wires.Add(this); Set(true); }
+        public void Set(bool up) { Up = up; Connected?.Invoke(up); }
+        public void Hear(string text) => Received?.Invoke(text);
+        public Task<bool> SendAsync(string text) { if (!Up || room.Refuse) return Task.FromResult(false); room.Say(text); return Task.FromResult(true); }
+        public void Dispose() => room.Wires.Remove(this);
+    }
+
+    private sealed class Friend
+    {
+        public required Lobby Lobby;
+        public required Wire Wire;
+        public readonly List<string> Shown = [];
+    }
+
+    private Friend Enter(Room room, Invite invite, string name, bool host = false)
+    {
+        var wire = new Wire(room);
+        var f = new Friend { Lobby = new Lobby(invite, name, host, wire, () => _now), Wire = wire };
+        f.Lobby.MapPicked += (m, by) => f.Shown.Add($"{m.Id} by {by}");
+        f.Lobby.Start();
+        return f;
+    }
+
+    private void Pass(int seconds, params Friend[] all)
+    {
+        for (var i = 0; i < seconds; i++) { _now = _now.AddSeconds(1); foreach (var f in all) f.Lobby.Tick(); }
+    }
+
+    private static MapInfo Map(string id) => MapCatalog.ById(id)!;
+    private static string Names(Friend f) => string.Join(",", f.Lobby.Players.Select(p => p.Name));
+
+    [Fact]
+    public void Everyone_sees_the_map_whoever_picks_it()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "Ana", host: true);
+        var ben = Enter(room, invite, "Ben");
+        var cy = Enter(room, invite, "Cy");
+        Pass(20, host, ben, cy);
+        Assert.Equal(LobbyStatus.In, ben.Lobby.Status);
+        Assert.All([host, ben, cy], f => Assert.Equal("Ana,Ben,Cy", Names(f)));
+
+        ben.Lobby.Pick(Map("coal-tower"), byHand: false);
+        cy.Lobby.Pick(Map("coal-tower"), byHand: false);                    // reads the same name a moment later
+        Pass(5, host, ben, cy);
+        Assert.Equal(["coal-tower by Ben"], host.Shown);
+        Assert.Equal(["coal-tower by Ben"], cy.Shown);
+
+        host.Lobby.MatchOver();
+        Pass(5, host, ben, cy);
+        Assert.Single(cy.Shown);
+        host.Lobby.Pick(Map("coal-tower"), byHand: false);                  // the same map again is news
+        Pass(5, host, ben, cy);
+        Assert.Equal(["coal-tower by Ben", "coal-tower by Ana"], cy.Shown);
+    }
+
+    [Fact]
+    public void Four_is_the_limit_and_a_free_place_can_be_taken()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "A", host: true);
+        Friend b = Enter(room, invite, "B"), c = Enter(room, invite, "C"), d = Enter(room, invite, "D");
+        Pass(20, host, b, c, d);
+        var e = Enter(room, invite, "E");
+        Pass(20, host, b, c, d, e);
+        Assert.Equal(LobbyStatus.Full, e.Lobby.Status);
+        Assert.Equal(4, host.Lobby.Players.Count);
+        host.Lobby.Pick(Map("dead-sands"), byHand: true);
+        Pass(5, host, b, c, d, e);
+        Assert.Empty(e.Shown);
+
+        _ = b.Lobby.LeaveAsync();
+        var f = Enter(room, invite, "F");
+        Pass(20, host, c, d, f);
+        Assert.Equal("A,C,D,F", Names(host));
+        Assert.Equal(LobbyStatus.In, f.Lobby.Status);
+    }
+
+    [Fact]
+    public void Removed_closed_and_vanished()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "A", host: true);
+        Friend b = Enter(room, invite, "B"), c = Enter(room, invite, "C"), d = Enter(room, invite, "D");
+        Pass(20, host, b, c, d);
+        host.Lobby.Remove(host.Lobby.Players.Single(p => p.Name == "B").Id);
+        Pass(5, host, b, c, d);
+        Assert.Equal(LobbyStatus.Removed, b.Lobby.Status);
+        Pass(60, host, b, c, d);
+        Assert.Equal("A,C,D", Names(host));
+
+        c.Wire.Dispose();                                                    // crashed: no goodbye
+        Pass(26 * 60, host, d);
+        Assert.Equal("A,D", Names(host));                                    // and D, who only sat there, is still in
+
+        _ = host.Lobby.LeaveAsync();
+        Assert.Equal(LobbyStatus.Closed, d.Lobby.Status);
+    }
+
+    [Fact]
+    public void Nobody_there_says_so_and_recovers()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var guest = Enter(room, invite, "B");
+        Pass(12, guest);
+        Assert.Equal(LobbyStatus.WaitingForHost, guest.Lobby.Status);
+        var host = Enter(room, invite, "A", host: true);
+        Pass(40, host, guest);
+        Assert.Equal(LobbyStatus.In, guest.Lobby.Status);
+    }
+
+    [Fact]
+    public void A_break_in_the_line_loses_nothing_that_matters()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "A", host: true);
+        var guest = Enter(room, invite, "B");
+        Pass(20, host, guest);
+        guest.Wire.Set(false);
+        host.Lobby.Pick(Map("coal-tower"), byHand: false);
+        Pass(10, host, guest);
+        Assert.Empty(guest.Shown);
+        guest.Wire.Set(true);
+        Pass(10, host, guest);
+        Assert.Equal(["coal-tower by A"], guest.Shown);
+
+        room.Refuse = true;
+        guest.Lobby.Pick(Map("dead-sands"), byHand: true);
+        Pass(5, host, guest);
+        Assert.True(guest.Lobby.Trouble);
+        room.Refuse = false;
+        Pass(30, host, guest);
+        Assert.False(guest.Lobby.Trouble);
+        Assert.Equal(["dead-sands by B"], host.Shown);
+    }
+
+    [Fact]
+    public void Clicking_wildly_or_an_evening_of_play_stays_far_below_the_relays_limits()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "A", host: true);
+        var guest = Enter(room, invite, "B");
+        Pass(20, host, guest);
+        room.Sent.Clear();
+        for (var i = 0; i < 60; i++) { host.Lobby.Pick(MapCatalog.All[i % 40], byHand: true); Pass(1, host, guest); }
+        Assert.InRange(room.Sent.Count, 1, 30);
+        Pass(20, host, guest);
+        Assert.EndsWith("by A", guest.Shown[^1]);
+        Assert.StartsWith(MapCatalog.All[59 % 40].Id, guest.Shown[^1]);     // the last click wins
+
+        room.Sent.Clear();
+        for (var match = 0; match < 25; match++)
+        {
+            guest.Lobby.Pick(MapCatalog.All[match], byHand: false);
+            Pass(12 * 60, host, guest);
+            host.Lobby.MatchOver();
+        }
+        Assert.InRange(room.Sent.Count, 50, 200);                           // five hours, both players together; the relay allows 250 a day each
+    }
+
+    [Fact]
+    public void Rubbish_and_forgeries_are_ignored()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "A", host: true);
+        var guest = Enter(room, invite, "B");
+        Pass(20, host, guest);
+        string[] bad =
+        [
+            "", "hello", Convert.ToBase64String(new byte[64]), Invite.Create().Seal("""{"t":"pick","f":"0123456789abcdef","m":"coal-tower"}"""),
+            invite.Seal("null"), invite.Seal("[]"), invite.Seal("{"), invite.Seal("""{"t":"state"}"""), invite.Seal(new string('x', 2000)),
+            invite.Seal("""{"t":"pick","f":"0123456789abcdef","m":"coal-tower"}"""),                                        // not a player
+            invite.Seal("""{"t":"state","f":"0123456789abcdef","s":99,"r":99,"m":"coal-tower","p":[["0123456789abcdef","X"]]}"""),   // not the host
+            invite.Seal("""{"t":"state","f":"0123456789abcdef","s":99,"p":[null,["a"]]}"""),
+            invite.Seal("""{"t":"end","f":"0123456789abcdef"}"""), invite.Seal("""{"t":"hello","f":null}"""),
+        ];
+        foreach (var b in bad) room.Say(b);
+        Pass(10, host, guest);
+        Assert.Empty(host.Shown);
+        Assert.Empty(guest.Shown);
+        Assert.Equal(LobbyStatus.In, guest.Lobby.Status);
+        Assert.Equal("A,B", Names(host));
+
+        // an old message played back by the relay changes nothing
+        host.Lobby.Pick(Map("coal-tower"), byHand: true);
+        Pass(5, host, guest);
+        var old = room.Sent[^1];
+        host.Lobby.Pick(Map("dead-sands"), byHand: true);
+        Pass(5, host, guest);
+        room.Say(old);
+        Assert.Equal(["coal-tower by A", "dead-sands by A"], guest.Shown);
+    }
+
+    [Fact]
+    public void The_relay_sees_neither_names_nor_maps_nor_the_code()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "Anastasia", host: true);
+        host.Lobby.Pick(Map("coal-tower"), byHand: true);
+        Pass(10, host);
+        Assert.NotEmpty(room.Sent);
+        foreach (var text in room.Sent)
+        {
+            var raw = Encoding.Latin1.GetString(Convert.FromBase64String(text));
+            Assert.DoesNotContain("Anastasia", raw);
+            Assert.DoesNotContain("coal", raw);
+        }
+        Assert.DoesNotContain(invite.Code.Replace("-", ""), invite.Channel, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches("^[-_A-Za-z0-9]{1,64}$", invite.Channel);
+    }
+
+    [Fact]
+    public void Codes_survive_being_pasted_or_read_out()
+    {
+        var invite = Invite.Create();
+        Assert.Equal(invite.Channel, Invite.Parse($"Join my Lantern lobby: {invite.Code}")!.Channel);
+        Assert.Equal(invite.Channel, Invite.Parse("  " + invite.Code.ToLowerInvariant().Replace("-", " ") + "\n")!.Channel);
+        Assert.Equal(invite.Channel, Invite.Parse(invite.Code.Replace("-", "").Replace('0', 'O').Replace('1', 'l'))!.Channel);
+        Assert.Null(Invite.Parse("7K3M-Q9XA-0FTB"));
+        Assert.Null(Invite.Parse(""));
+        Assert.NotEqual(Invite.Create().Code, invite.Code);
+    }
+
+    /// <summary>Answers like the relay's documentation describes, in pieces that do not end where lines end.</summary>
+    private sealed class Server : HttpMessageHandler
+    {
+        public readonly List<(HttpMethod Method, string Address, string Cache, string Body)> Seen = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            lock (Seen) Seen.Add((r.Method, r.RequestUri!.ToString(), r.Headers.TryGetValues("Cache", out var c) ? c.First() : "", r.Content is null ? "" : r.Content.ReadAsStringAsync(ct).Result));
+            if (r.Method == HttpMethod.Post) return new(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            var pipe = new System.IO.Pipelines.Pipe();
+            _ = Task.Run(async () =>
+            {
+                var all = """{"id":"1","time":1,"event":"open","topic":"t"}""" + "\n" + "not json\n" + """{"id":"2","time":2,"event":"keepalive","topic":"t"}""" + "\n" + """{"id":"3","time":3,"event":"message","topic":"t","message":"abc"}""" + "\n";
+                foreach (var part in all.Chunk(17)) { await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(part), ct); await Task.Delay(1, ct); }
+            }, ct);
+            await Task.Yield();
+            return new(HttpStatusCode.OK) { Content = new StreamContent(pipe.Reader.AsStream()) };
+        }
+    }
+
+    [Fact]
+    public async Task Relay_reads_the_stream_and_asks_for_nothing_to_be_stored()
+    {
+        var server = new Server();
+        using var http = new HttpClient(new GuardedHandler(new NetLog(), server));
+        using var relay = new Relay(http, new HttpClient(new GuardedHandler(new NetLog(), server)), "lantern-x");
+        var heard = new TaskCompletionSource<string>();
+        var up = false;
+        relay.Connected += c => up |= c;
+        relay.Received += t => heard.TrySetResult(t);
+        relay.Start();
+        Assert.Equal("abc", await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(up);
+        Assert.True(await relay.SendAsync("xyz"));
+        Assert.Contains((HttpMethod.Get, "https://ntfy.sh/lantern-x/json", "", ""), server.Seen);
+        Assert.Contains((HttpMethod.Post, "https://ntfy.sh/lantern-x", "no", "xyz"), server.Seen);
+    }
+
+    /// <summary>Two players over the real relay. Only when asked for: LANTERN_LIVE_RELAY=1.</summary>
+    [Fact]
+    public async Task Live_relay_carries_a_lobby()
+    {
+        if (Environment.GetEnvironmentVariable("LANTERN_LIVE_RELAY") != "1") return;
+        var log = new NetLog();
+        using var http = GuardedHandler.CreateClient(log);
+        var invite = Invite.Create();
+        using var host = new Lobby(invite, "One", true, new Relay(http, GuardedHandler.CreateListener(log), invite.Channel));
+        using var guest = new Lobby(invite, "Two", false, new Relay(http, GuardedHandler.CreateListener(log), invite.Channel));
+        var shown = new TaskCompletionSource<string>();
+        guest.MapPicked += (m, by) => shown.TrySetResult($"{m.Id} by {by}");
+        host.Start();
+        guest.Start();
+        async Task Until(Func<bool> ready)
+        {
+            for (var i = 0; i < 40 && !ready(); i++) { await Task.Delay(1000); host.Tick(); guest.Tick(); }
+            Assert.True(ready(), string.Join("; ", log.Snapshot().Select(e => $"{e.Host} {e.Result}")) + $" host {host.Status} guest {guest.Status}");
+        }
+        await Until(() => guest.Status == LobbyStatus.In && host.Players.Count == 2);
+        host.Pick(MapCatalog.ById("coal-tower")!, byHand: true);
+        await Until(() => shown.Task.IsCompleted);
+        Assert.Equal("coal-tower by One", await shown.Task);
+        await host.LeaveAsync();
+        await Until(() => guest.Status == LobbyStatus.Closed);
+    }
+}

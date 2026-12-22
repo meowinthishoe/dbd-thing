@@ -47,6 +47,8 @@ internal abstract class OverlayWindow : Window
 
 internal static class Pictures
 {
+    public static Transform Turn(int degrees) => degrees == 0 ? Transform.Identity : new RotateTransform(degrees);
+
     public static BitmapSource? Load(string path, int decodeHeight = 0)
     {
         try
@@ -89,9 +91,10 @@ internal sealed class MapOverlay : OverlayWindow
 
     public double Aspect { get; private set; } = 0.9;
 
-    public void Set(BitmapSource picture, string note, int opacity)
+    public void Set(BitmapSource picture, string note, int opacity, int degrees)
     {
         _image.Source = picture;
+        _image.LayoutTransform = Pictures.Turn(degrees);
         Aspect = (double)picture.PixelWidth / picture.PixelHeight;
         _note.Text = note;
         _note.Visibility = note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -151,7 +154,12 @@ internal sealed class MapWindow : Window
         Content = _image;
     }
 
-    public void Set(BitmapSource picture, string name) { _image.Source = picture; Title = name; }
+    public void Set(BitmapSource picture, string name, int degrees)
+    {
+        _image.Source = picture;
+        _image.LayoutTransform = Pictures.Turn(degrees);
+        Title = name;
+    }
 }
 
 internal static class Look

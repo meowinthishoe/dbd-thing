@@ -65,10 +65,22 @@ internal sealed class Engine : IDisposable
     {
         _ = Loop(MapEvery, MapLook);
         _ = Loop(ChatEvery, ChatLook);
+        _ = Loop(TimeSpan.FromSeconds(1), () =>
+        {
+            Lobby?.Tick();
+            if (_saveDue) Save();
+            return Task.CompletedTask;
+        });
     }
+
+    private bool _saveDue;
+
+    /// <summary>For sliders and dragging: once a second instead of on every step.</summary>
+    public void SaveSoon() => _saveDue = true;
 
     public void Save()
     {
+        _saveDue = false;
         Budget.PerDay = Settings.DailyLimit;
         (Settings.UsedDay, Settings.UsedCount) = (Budget.Day, Budget.Used);
         try { Settings.Save(_settingsPath); }
@@ -100,6 +112,7 @@ internal sealed class Engine : IDisposable
     private readonly MapVote _vote = new();
     private bool _hard;
     private int _menuSeen;
+    private bool _inMatch;
     private bool _busyReading;
 
     private async Task MapLook()
@@ -123,12 +136,15 @@ internal sealed class Engine : IDisposable
             if (map is not null && !(map.Id == _dismissed.Id && DateTime.Now < _dismissed.Until) && (!_mapShown || map.Id != _map?.Id))
             {
                 ShowMap(map);
-                _menuSeen = 0;
+                Lobby?.Pick(map, byHand: false);
             }
             else if (_mapShown && Settings.HideInMenus && map is null)
             {
-                _menuSeen = MenuWords.Any(await ReadArea(game, Area.MenuButton, hard: false)) ? _menuSeen + 1 : 0;
-                if (_menuSeen >= 2) HideMap(byUser: false);
+                // a map picked while still in the menu stays: only leaving a match hides it
+                var menu = MenuWords.Any(await ReadArea(game, Area.MenuButton, hard: false));
+                if (!menu) _inMatch = true;
+                _menuSeen = menu && _inMatch ? _menuSeen + 1 : 0;
+                if (_menuSeen >= 2) { HideMap(byUser: false); Lobby?.MatchOver(); }
             }
             if (_mapShown) MapStatus?.Invoke(Light.On, _picture ? $"{_map!.Name}, {_map.Realm}" : $"{_map!.Name}: no callout picture yet.");
             else MapStatus?.Invoke(Light.On, "Watching for the map name.");
@@ -146,6 +162,7 @@ internal sealed class Engine : IDisposable
 
     public void ShowMap(MapInfo map)
     {
+        if (!_mapShown || _map?.Id != map.Id) { _menuSeen = 0; _inMatch = false; }
         _map = map;
         _mapShown = true;
         var callout = Library.Find(map, Settings.MapStyle);
@@ -154,8 +171,8 @@ internal sealed class Engine : IDisposable
         if (picture is not null)
         {
             // the classic pictures carry their name, the dark ones do not
-            var note = !callout!.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style == "dark" ? map.Name : "";
-            _mapOverlay.Set(picture, note, Settings.MapOpacity);
+            var note = !callout!.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style == "dark" && Settings.MapNames ? map.Name : "";
+            _mapOverlay.Set(picture, note, Settings.MapOpacity, Settings.MapRotation);
             if (Settings.MapInWindow)
             {
                 if (_mapWindow is null)
@@ -163,7 +180,7 @@ internal sealed class Engine : IDisposable
                     _mapWindow = new MapWindow();
                     _mapWindow.Closed += (_, _) => _mapWindow = null;
                 }
-                _mapWindow.Set(picture, map.Name);
+                _mapWindow.Set(picture, map.Name, Settings.MapRotation);
                 if (!_mapWindow.IsVisible) _mapWindow.Show();
             }
         }
@@ -185,10 +202,25 @@ internal sealed class Engine : IDisposable
         else if (_map is not null) ShowMap(_map);
     }
 
+    /// <summary>A click or the search: shown here and in the lobby.</summary>
+    public void PickMap(MapInfo map)
+    {
+        PreviewMap(map);
+        Lobby?.Pick(map, byHand: true);
+    }
+
     /// <summary>Shows the overlay for a few seconds even without the game, to try size and place.</summary>
     public void PreviewMap(MapInfo map)
     {
         ShowMap(map);
+        _previewUntil = DateTime.Now.AddSeconds(8);
+        Place(GameWindow.Find());
+    }
+
+    /// <summary>While the place is dragged: only moves the picture, without loading it again.</summary>
+    public void PreviewPlace()
+    {
+        if (!_mapShown) return;
         _previewUntil = DateTime.Now.AddSeconds(8);
         Place(GameWindow.Find());
     }
@@ -206,7 +238,7 @@ internal sealed class Engine : IDisposable
         var area = game?.Bounds ?? (preview ? PrimaryScreen() : default);
         var visible = !area.IsEmpty && (game?.InFront == true || preview);
         if (_mapShown && _picture && !Settings.MapInWindow && visible)
-            _mapOverlay.ShowAt(OverlayPlacement.Map(area, Settings.MapCorner, Settings.MapSize, _mapOverlay.Aspect, area.Height / 60));
+            _mapOverlay.ShowAt(OverlayPlacement.Map(area, Settings.MapX, Settings.MapY, Settings.MapSize, _mapOverlay.Aspect, Settings.MapRotation, area.Height / 60));
         else if (_mapOverlay.IsVisible) _mapOverlay.Hide();
         if (preview && game?.InFront != true && _previewUntil != default)
             _ = Task.Delay(8200).ContinueWith(_ => _ui.BeginInvoke(() => { if (DateTime.Now >= _previewUntil) Place(GameWindow.Find()); }), TaskScheduler.Default);
@@ -221,6 +253,38 @@ internal sealed class Engine : IDisposable
         var b = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? default;
         return new PixelRect(b.X, b.Y, b.Width, b.Height);
     }
+
+    // ---------------------------------------------------------------- lobby
+
+    public Lobby? Lobby { get; private set; }
+    public event Action? LobbyChanged;
+
+    public void EnterLobby(Invite invite, bool host)
+    {
+        LeaveLobby();
+        // the listener is made and closed with the lobby: without one there is no connection to the relay
+        var lobby = new Lobby(invite, Settings.PlayerName, host, new Relay(_http, GuardedHandler.CreateListener(Log), invite.Channel));
+        Lobby = lobby;
+        lobby.Changed += () => _ui.BeginInvoke(() => { if (Lobby == lobby) LobbyChanged?.Invoke(); });
+        lobby.MapPicked += (map, by) => _ui.BeginInvoke(() =>
+        {
+            if (Lobby != lobby || (_mapShown && _map?.Id == map.Id)) return;
+            ShowMap(map);
+        });
+        lobby.Start();
+        if (host && CurrentMap is { } now) lobby.Pick(now, byHand: false);
+        LobbyChanged?.Invoke();
+    }
+
+    public void LeaveLobby()
+    {
+        if (Lobby is not { } lobby) return;
+        Lobby = null;
+        _leaving = lobby.LeaveAsync();
+        LobbyChanged?.Invoke();
+    }
+
+    private Task _leaving = Task.CompletedTask;
 
     // ---------------------------------------------------------------- chat
 
@@ -314,6 +378,8 @@ internal sealed class Engine : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
+        LeaveLobby();
+        _leaving.Wait(TimeSpan.FromSeconds(2));                 // so the others see at once that this player left
         Save();
         _mapOverlay.Close();
         _chatOverlay.Close();

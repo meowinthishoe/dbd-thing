@@ -1,0 +1,101 @@
+; Lantern setup. Installs for the current user only, never asks for administrator rights, adds no autostart and no
+; background service. Built with: makensis -DVERSION=0.9.0 installer/lantern.nsi   (after dotnet publish into publish/)
+!ifndef VERSION
+  !error "VERSION is missing"
+!endif
+Unicode true
+ManifestDPIAware true
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+!include MUI2.nsh
+!include x64.nsh
+!include WinVer.nsh
+
+!define FOLDER "$LOCALAPPDATA\Programs\Lantern"
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lantern"
+
+Name "Lantern ${VERSION}"
+OutFile "..\dist\Lantern-Setup-${VERSION}.exe"
+InstallDir "${FOLDER}"
+BrandingText " "
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey ProductName "Lantern"
+VIAddVersionKey FileDescription "Lantern setup"
+VIAddVersionKey FileVersion "${VERSION}"
+VIAddVersionKey LegalCopyright ""
+
+!define MUI_ICON "..\src\Lantern\lantern.ico"
+!define MUI_UNICON "..\src\Lantern\lantern.ico"
+!define MUI_ABORTWARNING
+!define MUI_WELCOMEPAGE_TEXT "Lantern is installed for your Windows user only. It does not start with Windows and changes nothing in the game."
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Lantern.exe"
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_COMPONENTS
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+; A running program cannot be opened for writing
+!macro NotRunning
+  again:
+  ${If} ${FileExists} "${FOLDER}\Lantern.exe"
+    ClearErrors
+    FileOpen $0 "${FOLDER}\Lantern.exe" a
+    ${If} ${Errors}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Please close Lantern first." /SD IDCANCEL IDRETRY again
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    FileClose $0
+  ${EndIf}
+!macroend
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+  ${OrIfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "Lantern needs 64-bit Windows 10 or 11." /SD IDOK
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+  StrCpy $INSTDIR "${FOLDER}"
+  !insertmacro NotRunning
+FunctionEnd
+
+Function un.onInit
+  !insertmacro NotRunning
+FunctionEnd
+
+Section "Lantern"
+  SectionIn RO
+  RMDir /r "${FOLDER}"          ; files of an older version; settings and pictures are in another folder
+  SetOutPath "${FOLDER}"
+  File /r "..\publish\*.*"
+  WriteUninstaller "${FOLDER}\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\Lantern.lnk" "${FOLDER}\Lantern.exe"
+  WriteRegStr HKCU "${UNINSTALL}" DisplayName "Lantern"
+  WriteRegStr HKCU "${UNINSTALL}" DisplayVersion "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL}" DisplayIcon "${FOLDER}\Lantern.exe"
+  WriteRegStr HKCU "${UNINSTALL}" UninstallString '"${FOLDER}\Uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTALL}" QuietUninstallString '"${FOLDER}\Uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNINSTALL}" NoModify 1
+  WriteRegDWORD HKCU "${UNINSTALL}" NoRepair 1
+SectionEnd
+
+Section /o "Shortcut on the desktop"
+  CreateShortcut "$DESKTOP\Lantern.lnk" "${FOLDER}\Lantern.exe"
+SectionEnd
+
+Section "un.Lantern"
+  SectionIn RO
+  RMDir /r "${FOLDER}"
+  Delete "$SMPROGRAMS\Lantern.lnk"
+  Delete "$DESKTOP\Lantern.lnk"
+  DeleteRegKey HKCU "${UNINSTALL}"
+SectionEnd
+
+Section /o "un.Settings, saved key and pictures"
+  RMDir /r "$LOCALAPPDATA\Lantern"
+SectionEnd

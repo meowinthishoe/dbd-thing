@@ -23,11 +23,33 @@ public class LayoutTests
     public void Map_stays_inside_the_game()
     {
         var game = new PixelRect(-1920, 0, 1920, 1080);
-        foreach (var c in Settings.Corners)
-        {
-            var r = OverlayPlacement.Map(game, c, 38, 0.9, 16);
-            Assert.True(r.X >= game.X && r.Y >= game.Y && r.Right <= game.Right && r.Bottom <= game.Bottom, c);
-        }
+        foreach (var size in new[] { 15, 38, 55 })
+            foreach (var turn in new[] { 0, 45, 90, 210 })
+                foreach (var x in new[] { 0, 33, 100 })
+                    foreach (var y in new[] { 0, 50, 100 })
+                    {
+                        var r = OverlayPlacement.Map(game, x, y, size, 1.6, turn, 16);
+                        Assert.True(r.X >= game.X + 16 && r.Y >= game.Y + 16 && r.Right <= game.Right - 16 && r.Bottom <= game.Bottom - 16, $"{size} {turn} {x} {y}: {r}");
+                    }
+    }
+
+    [Fact]
+    public void Place_warns_when_it_hides_what_is_read()
+    {
+        var game = new PixelRect(0, 0, 1920, 1080);
+        (bool, bool) At(string p) => OverlayPlacement.Covers(OverlayPlacement.Map(game, OverlayPlacement.Presets[p].X, OverlayPlacement.Presets[p].Y, 38, 0.9, 0, 18), game);
+        Assert.Equal((false, false), At("TopRight"));
+        Assert.Equal((false, false), At("MiddleRight"));
+        Assert.Equal((false, false), At("TopLeft"));
+        Assert.Equal((true, false), At("BottomLeft"));
+        Assert.Equal((false, true), At("BottomRight"));
+    }
+
+    [Fact]
+    public void A_quarter_turn_swaps_the_sides()
+    {
+        var (w, h) = OverlayPlacement.Turned(300, 400, 90);
+        Assert.Equal((400, 300), (Math.Round(w), Math.Round(h)));
     }
 
     [Fact]
@@ -46,9 +68,9 @@ public class LayoutTests
             new Settings { MapStyle = "dark", ChatArea = new Area(.1, .2, .3, .4), Language = "German" }.Save(path);
             var s = Settings.Load(path);
             Assert.Equal(("dark", new Area(.1, .2, .3, .4), "German"), (s.MapStyle, s.ChatArea, s.Language));
-            File.WriteAllText(path, """{"MapSize":9999,"MapStyle":"x","MapCorner":null,"Language":"Klingon","GeminiKey":null,"ChatArea":{"X":5,"Y":1,"Width":1,"Height":1}}""");
+            File.WriteAllText(path, """{"MapSize":9999,"MapStyle":"x","MapX":400,"MapRotation":-90,"PlayerName":"<b>\u0007Al</b>","Language":"Klingon","GeminiKey":null,"ChatArea":{"X":5,"Y":1,"Width":1,"Height":1}}""");
             s = Settings.Load(path);
-            Assert.Equal((55, "classic", "TopRight", "English", ""), (s.MapSize, s.MapStyle, s.MapCorner, s.Language, s.GeminiKey));
+            Assert.Equal((55, "classic", 100, 270, "bAlb", "English", ""), (s.MapSize, s.MapStyle, s.MapX, s.MapRotation, s.PlayerName, s.Language, s.GeminiKey));
             Assert.False(s.ChatArea.IsUsable);
             File.WriteAllText(path, "{broken");
             Assert.Equal(38, Settings.Load(path).MapSize);

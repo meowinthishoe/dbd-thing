@@ -55,15 +55,19 @@ internal static class SelfTest
         {
             main.Add(new ChatMessage("Yuki", "ハロー、よろしく", "Japanese", "hello, nice to meet you"));
             main.Add(new ChatMessage("Piotr", "dobra gra, dzięki", "Polish", "good game, thanks"));
-            string[] names = ["home", "maps", "chat", "safety"];
+            string[] names = ["home", "maps", "lobby", "chat", "safety"];
+            main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
                 main.ShowPage(i);
                 await Task.Delay(500);
                 Save(main.Root, Path.Combine(folder, names[i] + ".png"));
             }
+            main.Search.Text = "ranc";
+            Need(main.MapList.Items.Count > 0 && ((MapRow)main.MapList.Items[0]).Map.Id == "rancid-abattoir", "search");
+            main.Search.Clear();
             main.ShowPage(0);
-            return "drawn";
+            return "drawn, search works";
         });
 
         await Check("text recognition is there", () => { Need(main.Engine.CanRead, "Windows has no recognition language installed"); return Task.FromResult("yes"); });

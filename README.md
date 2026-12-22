@@ -1,9 +1,14 @@
 # Lantern
 
-A small Windows helper for Dead by Daylight. It does two things:
+A small Windows helper for Dead by Daylight. It does three things:
 
 - **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the menu. All 58 maps from [hens333.com/callouts](https://hens333.com/callouts/), each in classic and dark.
+- **Lobby.** Up to 4 friends see the same map. One person creates the lobby and sends the invite code; whoever finds or clicks the map first sets it for everyone.
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
+
+You can also find a map by typing a few letters and pressing Enter, and drag the overlay anywhere, resize it, turn it or make it see-through.
+
+> **Status:** version 0.9 is a first test version. Its logic, the picture download and the lobby are tested, but the finished program has not yet been run on a real Windows PC or next to the game.
 
 ## Install
 
@@ -16,11 +21,12 @@ A small Windows helper for Dead by Daylight. It does two things:
 | Shortcut | Does |
 |---|---|
 | Ctrl+Alt+M | show or hide the map |
+| Ctrl+Alt+F | open the map search |
 | Ctrl+Alt+T | show or hide the translations |
 
 ## Is it safe?
 
-**For your PC.** Lantern installs for your user only, doesn't start with Windows, and never updates itself. It can reach three addresses and nothing else: Google (Gemini), Anthropic (Claude) and hens333.com. The Safety page lists every connection it makes. Your key is encrypted by Windows.
+**For your PC.** Lantern installs for your user only, doesn't start with Windows, and never updates itself. It can reach four addresses and nothing else: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, and ntfy.sh while you are in a lobby. The Safety page lists every connection it makes. Your key is encrypted by Windows.
 
 **For your account.** Lantern never opens the game's process, reads its memory, changes its files, or reads or sends any input. It copies parts of the visible screen, like a screenshot, and draws its own window. The tests check this on the source and on the finished program, and no release is made if they fail.
 
@@ -31,25 +37,32 @@ A small Windows helper for Dead by Daylight. It does two things:
 
 **What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic when it changes. On Gemini's free plan Google may use what you send to improve its products.
 
+## How the lobby works
+
+The Lantern of the person who creates it runs the lobby: it keeps the player list, stops at four, and can remove people. When they close Lantern, the lobby ends.
+
+Players don't connect to each other. Messages go through [ntfy.sh](https://ntfy.sh), a free public relay, so there is no router setup and nobody in the lobby sees your IP address. The relay itself does see it, like any site you visit, but it can't read the messages: they are encrypted with a key made from the invite code. They hold only your lobby name, a random id and the map. Without a lobby there is no connection to the relay.
+
+Anyone with the code can follow the lobby, so give it only to people you play with. Removing someone takes them off the list; to lock them out for good, create a new lobby.
+
 ## Gemini or Claude
 
 Gemini is the default because it has a free plan. Claude also works, but needs an API key: a Claude subscription can't be used by other apps directly. Max, Ultra and Team plans include monthly API credits you can claim under Settings > Billing on claude.ai.
 
 ## Build it yourself
 
-With the .NET 10 SDK:
+On Linux or WSL with the .NET 10 SDK and NSIS (`apt install nsis`), this runs the tests and makes the setup in `dist`:
 
 ```
-dotnet test tests/Lantern.Tests
-dotnet publish src/Lantern -c Release -o publish
+./build.sh
 ```
 
-The setup is made from `installer/lantern.iss` with Inno Setup. To publish a new version, raise `Version` in `Directory.Build.props` and push to the default branch.
+To publish a new version, raise `Version` in `Directory.Build.props` and push: GitHub builds the setup, tries it on Windows and adds the release. This needs working GitHub Actions minutes on the account.
 
 `src/Lantern.Core` holds everything that can be tested without Windows. `src/Lantern` is the window, the overlays and the screen reading. Every direct call into Windows is in `src/Lantern/Native.cs`.
 
 ## Credits
 
-Callout pictures by Lethia and diesermerlin, via hens333.com. They belong to their makers and are not stored here; Lantern downloads them to your PC. The idea comes from Fog Scout and Fog Translate by senisinx. Lantern is written from scratch and contains none of their code.
+Callout pictures by Lethia and diesermerlin, via hens333.com. They belong to their makers and are not stored here; Lantern downloads them to your PC. The ideas come from Fog Scout and Fog Translate by senisinx and DBD Map Overlay by LucaFontanot. Lantern is written from scratch and contains none of their code.
 
 Not connected to Behaviour Interactive. Dead by Daylight is their trademark. Other notices: [THIRD-PARTY.md](THIRD-PARTY.md).

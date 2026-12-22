@@ -16,6 +16,7 @@
         <ListBox x:Name="Nav" Background="Transparent" BorderThickness="0" FontSize="15" SelectionChanged="NavChanged">
           <ListBoxItem Content="Home" Padding="12,9"/>
           <ListBoxItem Content="Maps" Padding="12,9"/>
+          <ListBoxItem Content="Lobby" Padding="12,9"/>
           <ListBoxItem Content="Chat" Padding="12,9"/>
           <ListBoxItem Content="Safety" Padding="12,9"/>
         </ListBox>
@@ -67,24 +68,33 @@
       <DockPanel x:Name="MapsPage" Visibility="Collapsed">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Text="Maps" Style="{StaticResource H1}"/>
+          <Grid Margin="0,8,0,10">
+            <TextBox x:Name="Search" FontSize="17" Padding="10,8" TextChanged="SearchChanged" PreviewKeyDown="SearchKey" AutomationProperties.Name="Search maps"/>
+            <TextBlock x:Name="SearchHint" Text="Search: a few letters of the map or realm, then Enter  (Ctrl+Alt+F)" Foreground="{StaticResource Quiet}" FontSize="15" Margin="14,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          </Grid>
           <TextBlock x:Name="MapCount" Style="{StaticResource Body}" Margin="0,0,0,12"/>
           <WrapPanel Margin="0,0,0,10">
             <Button x:Name="DownloadButton" Style="{StaticResource Main}" Content="Download all clocks" Click="DownloadClicked" Margin="0,0,8,8"/>
             <Button Content="Import from a folder" Click="ImportClicked" Margin="0,0,8,8"/>
             <Button Content="Hide map" Click="HideMapClicked" Margin="0,0,8,8"/>
           </WrapPanel>
-          <Border Style="{StaticResource CardBox}">
-            <StackPanel>
-              <WrapPanel>
-                <StackPanel Margin="0,0,20,8"><TextBlock Text="Style" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="StyleBox" Width="130" SelectionChanged="SettingPicked"><ComboBoxItem Content="Classic" Tag="classic"/><ComboBoxItem Content="Dark" Tag="dark"/></ComboBox></StackPanel>
-                <StackPanel Margin="0,0,20,8"><TextBlock Text="Where" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="CornerBox" Width="190" SelectionChanged="SettingPicked"><ComboBoxItem Content="Top left" Tag="TopLeft"/><ComboBoxItem Content="Top right" Tag="TopRight"/><ComboBoxItem Content="Middle left" Tag="MiddleLeft"/><ComboBoxItem Content="Middle right" Tag="MiddleRight"/><ComboBoxItem Content="Own window (2nd screen)" Tag="Window"/></ComboBox></StackPanel>
-                <StackPanel Margin="0,0,20,8" Width="150"><TextBlock x:Name="SizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="SizeSlider" Minimum="15" Maximum="55" ValueChanged="SliderMoved"/></StackPanel>
-                <StackPanel Margin="0,0,20,8" Width="150"><TextBlock x:Name="OpacityText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="OpacitySlider" Minimum="20" Maximum="100" ValueChanged="SliderMoved"/></StackPanel>
-              </WrapPanel>
-              <CheckBox x:Name="HideMenusBox" Content="Hide the map when the match is over" Click="SettingClicked"/>
-            </StackPanel>
-          </Border>
-          <TextBox x:Name="Search" Margin="0,0,0,10" TextChanged="SearchChanged" ToolTip="Search maps" Tag="Search"/>
+          <Expander x:Name="LookBox" Header="Overlay: place, size, turn" Margin="0,0,0,12">
+            <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border x:Name="PadHost" VerticalAlignment="Top" Margin="0,0,24,0"/>
+              <StackPanel Grid.Column="1">
+                <WrapPanel>
+                  <StackPanel Margin="0,0,20,10"><TextBlock Text="Style" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="StyleBox" Width="130" SelectionChanged="SettingPicked"><ComboBoxItem Content="Classic" Tag="classic"/><ComboBoxItem Content="Dark" Tag="dark"/></ComboBox></StackPanel>
+                  <StackPanel Margin="0,0,20,10"><TextBlock Text="Place" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="PlaceBox" Width="210" SelectionChanged="SettingPicked"><ComboBoxItem Content="Top left" Tag="TopLeft"/><ComboBoxItem Content="Top right" Tag="TopRight"/><ComboBoxItem Content="Middle left" Tag="MiddleLeft"/><ComboBoxItem Content="Middle right" Tag="MiddleRight"/><ComboBoxItem Content="Bottom left" Tag="BottomLeft"/><ComboBoxItem Content="Bottom right" Tag="BottomRight"/><ComboBoxItem Content="Where I dragged it" Tag="Own"/><ComboBoxItem Content="Own window (2nd screen)" Tag="Window"/></ComboBox></StackPanel>
+                  <StackPanel Margin="0,0,20,10" Width="150"><TextBlock x:Name="SizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="SizeSlider" Minimum="15" Maximum="55" ValueChanged="SliderMoved"/></StackPanel>
+                  <StackPanel Margin="0,0,20,10" Width="150"><TextBlock x:Name="OpacityText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="OpacitySlider" Minimum="20" Maximum="100" ValueChanged="SliderMoved"/></StackPanel>
+                  <StackPanel Margin="0,0,20,10" Width="150"><TextBlock x:Name="TurnText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="TurnSlider" Minimum="0" Maximum="345" TickFrequency="15" IsSnapToTickEnabled="True" ValueChanged="SliderMoved"/></StackPanel>
+                </WrapPanel>
+                <CheckBox x:Name="NamesBox" Content="Write the map name under dark pictures" Click="SettingClicked"/>
+                <CheckBox x:Name="HideMenusBox" Content="Hide the map when the match is over" Click="SettingClicked"/>
+                <TextBlock x:Name="CoverNote" Style="{StaticResource Body}" FontSize="13" Foreground="{StaticResource Amber}" Margin="0,6,0,0"/>
+              </StackPanel>
+            </Grid>
+          </Expander>
         </StackPanel>
         <ListBox x:Name="MapList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="MapPicked">
           <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
@@ -96,6 +106,43 @@
             </StackPanel></DataTemplate></ListBox.ItemTemplate>
         </ListBox>
       </DockPanel>
+
+      <!-- Lobby -->
+      <ScrollViewer x:Name="LobbyPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel>
+          <TextBlock Text="Lobby" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Up to 4 people see the same map. Whoever finds or clicks it first sets it for everyone."/>
+          <Border x:Name="NoLobby" Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Your name in the lobby" Style="{StaticResource Label}" Margin="0,0,0,6"/>
+              <TextBox x:Name="NameBox" Width="240" MaxLength="20" HorizontalAlignment="Left"/>
+              <WrapPanel Margin="0,20,0,0">
+                <Button x:Name="CreateButton" Style="{StaticResource Main}" Content="Create a lobby" Click="CreateLobbyClicked" Margin="0,0,28,8"/>
+                <TextBox x:Name="CodeBox" Width="240" Margin="0,0,8,8" KeyDown="CodeKey" AutomationProperties.Name="Invite code"/>
+                <Button x:Name="JoinButton" Content="Join with a code" Click="JoinLobbyClicked" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <TextBlock x:Name="LobbyNote" Style="{StaticResource Body}" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+          <Border x:Name="InLobby" Style="{StaticResource CardBox}" Visibility="Collapsed">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal"><Ellipse x:Name="LobbyDot" Width="9" Height="9" Margin="0,1,8,0"/><TextBlock x:Name="LobbyState" Style="{StaticResource Body}" MaxWidth="560"/></StackPanel>
+              <StackPanel x:Name="InviteRow" Orientation="Horizontal" Margin="0,16,0,0">
+                <Button Style="{StaticResource Main}" x:Name="CopyButton" Content="Copy invite" Click="CopyInviteClicked"/>
+                <Button x:Name="ShowCodeButton" Content="Show code" Click="ShowCodeClicked" Margin="8,0,0,0"/>
+                <TextBlock x:Name="CodeText" Text="hidden" FontFamily="Consolas" FontSize="17" Foreground="{StaticResource Ink}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+              </StackPanel>
+              <ItemsControl x:Name="PlayerList" Margin="0,18,0,0"><ItemsControl.ItemTemplate><DataTemplate>
+                <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,8"><DockPanel>
+                  <Button DockPanel.Dock="Right" Content="Remove" Tag="{Binding Id}" Click="RemovePlayerClicked" Visibility="{Binding CanRemove}"/>
+                  <TextBlock VerticalAlignment="Center" FontSize="15" Foreground="{StaticResource Ink}"><Run Text="{Binding Name, Mode=OneWay}"/><Run Text="{Binding Role, Mode=OneWay}" Foreground="{StaticResource Quiet}"/></TextBlock>
+                </DockPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <Button x:Name="LeaveButton" Content="Leave" Click="LeaveLobbyClicked" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Body}" FontSize="13" Text="The person who creates the lobby runs it, so it ends when they close Lantern. Messages are encrypted with the invite code and passed on by ntfy.sh, a free relay: players never connect to each other, so nobody sees your IP address. Only your lobby name and the map are sent. Give the code only to people you play with."/>
+        </StackPanel>
+      </ScrollViewer>
 
       <!-- Chat -->
       <ScrollViewer x:Name="ChatPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
@@ -152,13 +199,13 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it never does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its two shortcuts are reported by Windows.<LineBreak/>Ask for administrator rights, start with Windows, or download and run programs.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows.<LineBreak/>Ask for administrator rights, start with Windows, or download and run programs.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Every connection since start" Style="{StaticResource H2}"/>
-              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only three addresses are possible: generativelanguage.googleapis.com, api.anthropic.com and hens333.com."/>
+              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only four addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com and, while you are in a lobby, ntfy.sh."/>
               <TextBlock x:Name="NoNet" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Text="None so far."/>
               <ItemsControl x:Name="NetList"><ItemsControl.ItemTemplate><DataTemplate>
                 <TextBlock Style="{StaticResource Body}" FontSize="13" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>

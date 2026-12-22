@@ -19,9 +19,12 @@ public sealed record MapRow(MapInfo Map, BitmapSource? Picture)
     public Visibility Missing => Picture is null ? Visibility.Visible : Visibility.Collapsed;
 }
 
+public sealed record PlayerRow(string Id, string Name, string Role, Visibility CanRemove);
+
 public partial class MainWindow : Window
 {
-    private const int MapKey = 1, ChatKey = 2;
+    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3;
+    private readonly PlacePad _pad = new();
     private readonly Engine _engine;
     private readonly ObservableCollection<MessageRow> _messages = [];
     private readonly ObservableCollection<string> _net = [];
@@ -36,6 +39,8 @@ public partial class MainWindow : Window
         Messages.ItemsSource = _messages;
         NetList.ItemsSource = _net;
         LanguageBox.ItemsSource = Settings.Languages;
+        PadHost.Child = _pad;
+        _pad.Moved += PadMoved;
         VersionText.Text = "Version " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "");
         FolderText.Text = "Settings and pictures: " + dataFolder;
         Fill();
@@ -51,6 +56,7 @@ public partial class MainWindow : Window
             GameText.Text = seen ? "Game found" : "Game not running";
         };
         _engine.Message += Add;
+        _engine.LobbyChanged += ShowLobby;
         _engine.Log.Added += e => Dispatcher.BeginInvoke(() =>
         {
             NoNet.Visibility = Visibility.Collapsed;
@@ -69,6 +75,7 @@ public partial class MainWindow : Window
         const uint keys = Native.ModControl | Native.ModAlt | Native.ModNoRepeat;
         Native.RegisterHotKey(h, MapKey, keys, 'M');
         Native.RegisterHotKey(h, ChatKey, keys, 'T');
+        Native.RegisterHotKey(h, SearchKeyId, keys, 'F');
         _engine.Start();
     }
 
@@ -77,6 +84,7 @@ public partial class MainWindow : Window
         if (message != Native.WmHotKey) return 0;
         if (w == MapKey) _engine.ToggleMap();
         if (w == ChatKey) _engine.ToggleChat();
+        if (w == SearchKeyId) OpenSearch();
         handled = true;
         return 0;
     }
@@ -86,6 +94,7 @@ public partial class MainWindow : Window
         var h = new WindowInteropHelper(this).Handle;
         Native.UnregisterHotKey(h, MapKey);
         Native.UnregisterHotKey(h, ChatKey);
+        Native.UnregisterHotKey(h, SearchKeyId);
         _download?.Cancel();
         _engine.Dispose();
         base.OnClosed(e);
@@ -98,7 +107,7 @@ public partial class MainWindow : Window
     internal void ShowPage(int page)
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
-        UIElement[] pages = [HomePage, MapsPage, ChatPage, SafetyPage];
+        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, SafetyPage];
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
         if (page == 1) ListMaps();
     }
@@ -128,7 +137,10 @@ public partial class MainWindow : Window
         ChatOnBox.IsChecked = s.ChatOn;
         HideMenusBox.IsChecked = s.HideInMenus;
         Pick(StyleBox, s.MapStyle);
-        Pick(CornerBox, s.MapInWindow ? "Window" : s.MapCorner);
+        NamesBox.IsChecked = s.MapNames;
+        Pick(PlaceBox, PlaceTag());
+        TurnSlider.Value = s.MapRotation;
+        NameBox.Text = s.PlayerName;
         Pick(ServiceBox, s.Service);
         SizeSlider.Value = s.MapSize;
         OpacitySlider.Value = s.MapOpacity;
@@ -138,6 +150,27 @@ public partial class MainWindow : Window
         LanguageBox.SelectedItem = s.Language;
         FillModels(null);
     }
+
+    private string PlaceTag()
+    {
+        var s = _engine.Settings;
+        return s.MapInWindow ? "Window" : OverlayPlacement.Presets.FirstOrDefault(p => p.Value == (s.MapX, s.MapY)).Key ?? "Own";
+    }
+
+    private void PadMoved()
+    {
+        var fromWindow = _engine.Settings.MapInWindow;
+        _engine.Settings.MapInWindow = false;
+        _placing = true;                                        // the box follows the drag, not the other way round
+        Pick(PlaceBox, PlaceTag());
+        _placing = false;
+        ShowTexts();
+        if (fromWindow) _engine.RefreshMap();
+        _engine.PreviewPlace();
+        _engine.SaveSoon();
+    }
+
+    private bool _placing;
 
     private static void Pick(ComboBox box, string tag) =>
         box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tag);
@@ -150,25 +183,27 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         s.AutoMap = AutoMapBox.IsChecked == true;
         s.HideInMenus = HideMenusBox.IsChecked == true;
+        s.MapNames = NamesBox.IsChecked == true;
         if (sender == ChatOnBox)
         {
             s.ChatOn = ChatOnBox.IsChecked == true;
             _engine.ChatChanged();
-            if (s.ChatOn && (_engine.StoredKey.Length == 0 || !s.ChatArea.IsUsable)) ShowPage(2);      // straight to the missing step
+            if (s.ChatOn && (_engine.StoredKey.Length == 0 || !s.ChatArea.IsUsable)) ShowPage(3);      // straight to the missing step
         }
         _engine.Save();
+        if (sender == NamesBox) _engine.RefreshMap();
     }
 
     private void SettingPicked(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || e.AddedItems.Count == 0) return;
+        if (_loading || _placing || e.AddedItems.Count == 0) return;
         var s = _engine.Settings;
         if (sender == StyleBox) { s.MapStyle = Picked(StyleBox); ListMaps(); }
-        if (sender == CornerBox)
+        if (sender == PlaceBox)
         {
-            var where = Picked(CornerBox);
+            var where = Picked(PlaceBox);
             s.MapInWindow = where == "Window";
-            if (!s.MapInWindow) s.MapCorner = where;
+            if (OverlayPlacement.Presets.TryGetValue(where, out var at)) (s.MapX, s.MapY) = at;
         }
         if (sender == LanguageBox) s.Language = (string)LanguageBox.SelectedItem;
         if (sender == ServiceBox && s.Service != Picked(ServiceBox))
@@ -194,12 +229,13 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         s.MapSize = (int)SizeSlider.Value;
         s.MapOpacity = (int)OpacitySlider.Value;
+        s.MapRotation = (int)TurnSlider.Value;
         s.ChatTextSize = (int)TextSizeSlider.Value;
         s.ChatSeconds = (int)SecondsSlider.Value;
         s.DailyLimit = (int)LimitSlider.Value;
         ShowTexts();
-        _engine.Save();
-        if (sender == SizeSlider || sender == OpacitySlider)
+        _engine.SaveSoon();
+        if (sender == SizeSlider || sender == OpacitySlider || sender == TurnSlider)
         {
             if (_engine.CurrentMap is { } map) _engine.PreviewMap(map);
         }
@@ -209,6 +245,12 @@ public partial class MainWindow : Window
     {
         var s = _engine.Settings;
         SizeText.Text = $"Size: {s.MapSize}% of the screen";
+        TurnText.Text = $"Turned: {s.MapRotation}°";
+        _pad.Show(s);
+        var covers = s.MapInWindow ? (Name: false, Menu: false) : _pad.Covers;
+        CoverNote.Text = covers.Name ? "Here it covers the map name, so maps can no longer be read while it is shown."
+                       : covers.Menu ? "Here it covers the menu button, so it may not hide by itself after the match." : "";
+        CoverNote.Visibility = CoverNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         OpacityText.Text = $"Opacity: {s.MapOpacity}%";
         TextSizeText.Text = $"Text size: {s.ChatTextSize}";
         SecondsText.Text = $"Visible for {s.ChatSeconds} s";
@@ -296,10 +338,7 @@ public partial class MainWindow : Window
     private void ListMaps()
     {
         var s = _engine.Settings;
-        var words = Search.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        MapList.ItemsSource = MapCatalog.All
-            .Where(m => words.All(w => m.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || m.Realm.Contains(w, StringComparison.OrdinalIgnoreCase) || m.Aliases.Any(a => a.Contains(w, StringComparison.OrdinalIgnoreCase))))
-            .Select(m => new MapRow(m, _engine.Library.Find(m, s.MapStyle) is { } c ? Pictures.Load(c.Path, 260) : null)).ToList();
+        MapList.ItemsSource = MapSearch.Find(Search.Text).Select(m => new MapRow(m, Thumbnail(m, s.MapStyle))).ToList();
         int classic = _engine.Library.Count("classic"), dark = _engine.Library.Count("dark");
         MapCount.Text = classic + dark == 0
             ? "No callout pictures yet. Download them once; they stay on this PC."
@@ -307,12 +346,130 @@ public partial class MainWindow : Window
         DownloadButton.Content = classic + dark == 0 ? "Download all clocks" : "Download again";
     }
 
-    private void SearchChanged(object sender, TextChangedEventArgs e) { if (!_loading) ListMaps(); }
+    // kept in memory, so that typing never waits for the disk
+    private readonly Dictionary<(string, DateTime), BitmapSource?> _thumbnails = [];
+
+    private BitmapSource? Thumbnail(MapInfo map, string style)
+    {
+        if (_engine.Library.Find(map, style) is not { } callout) return null;
+        var key = (callout.Path, File.GetLastWriteTimeUtc(callout.Path));
+        if (!_thumbnails.TryGetValue(key, out var picture)) _thumbnails[key] = picture = Pictures.Load(callout.Path, 260);
+        return picture;
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (!_loading) ListMaps();
+    }
+
+    private void SearchKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape) { Search.Clear(); e.Handled = true; }
+        if (e.Key == System.Windows.Input.Key.Enter && Search.Text.Trim().Length > 0 && MapList.Items.Count > 0)
+        {
+            MapList.SelectedIndex = -1;
+            MapList.SelectedIndex = 0;                          // the best match
+            Search.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    internal void OpenSearch()
+    {
+        ShowPage(1);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Search.Focus();
+        Search.SelectAll();
+    }
+
+    // ---------------------------------------------------------------- lobby page
+
+    private void CreateLobbyClicked(object sender, RoutedEventArgs e) => EnterLobby(Invite.Create(), host: true);
+
+    private void JoinLobbyClicked(object sender, RoutedEventArgs e)
+    {
+        if (Invite.Parse(CodeBox.Text) is { } invite) EnterLobby(invite, host: false);
+        else SayInLobby("That is not an invite code. It looks like 7K3M-Q9XA-0FTB-W2RC.", Look.Bad);
+    }
+
+    private void CodeKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter) JoinLobbyClicked(sender, e);
+    }
+
+    private void EnterLobby(Invite invite, bool host)
+    {
+        _engine.Settings.PlayerName = NameBox.Text = Lobby.CleanName(NameBox.Text);
+        _engine.Save();
+        CodeBox.Clear();
+        SayInLobby("", Look.Quiet);
+        HideCode();
+        _engine.EnterLobby(invite, host);
+    }
+
+    private void SayInLobby(string text, Brush colour) { LobbyNote.Text = text; LobbyNote.Foreground = colour; }
+
+    private void ShowLobby()
+    {
+        var lobby = _engine.Lobby;
+        if (lobby is { Status: LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed })
+        {
+            SayInLobby(lobby.Status switch
+            {
+                LobbyStatus.Full => $"That lobby is full. It has room for {Lobby.MaxPlayers}.",
+                LobbyStatus.Removed => "The host removed you from the lobby.",
+                _ => "The host closed the lobby.",
+            }, Look.Amber);
+            _engine.LeaveLobby();                               // comes back here without a lobby
+            return;
+        }
+        NoLobby.Visibility = lobby is null ? Visibility.Visible : Visibility.Collapsed;
+        InLobby.Visibility = lobby is null ? Visibility.Collapsed : Visibility.Visible;
+        if (lobby is null) { PlayerList.ItemsSource = null; return; }
+
+        var players = lobby.Players;
+        var (light, text) = lobby switch
+        {
+            { Online: false } => (Light.Waiting, "Connecting…"),
+            { Trouble: true } => (Light.Trouble, "The relay does not take messages right now. Trying again by itself."),
+            { Status: LobbyStatus.WaitingForHost } => (Light.Waiting, "The host does not answer. Is their Lantern open, and is the code right?"),
+            { Status: LobbyStatus.In } => (Light.On, players.Count == 1 ? "Your lobby is open. Send the invite to your friends." : $"{players.Count} of {Lobby.MaxPlayers} players"),
+            _ => (Light.Waiting, "Asking the host…"),
+        };
+        Status(LobbyDot, LobbyState, light, text);
+        PlayerList.ItemsSource = players.Select(p => new PlayerRow(p.Id, p.Name, (p.IsMe ? "   you" : "") + (p.IsHost ? "   host" : ""),
+            lobby.IsHost && !p.IsMe ? Visibility.Visible : Visibility.Collapsed)).ToList();
+        LeaveButton.Content = lobby.IsHost ? "Close lobby" : "Leave";
+    }
+
+    private void CopyInviteClicked(object sender, RoutedEventArgs e)
+    {
+        if (_engine.Lobby is not { } lobby) return;
+        try { Clipboard.SetText($"Join my Lantern lobby: {lobby.Invite.Code}"); CopyButton.Content = "Copied"; }
+        catch (System.Runtime.InteropServices.ExternalException) { CodeText.Text = lobby.Invite.Code; }      // another program holds the clipboard
+    }
+
+    private void ShowCodeClicked(object sender, RoutedEventArgs e)
+    {
+        if (CodeText.Text != "hidden") { HideCode(); return; }
+        CodeText.Text = _engine.Lobby?.Invite.Code ?? "hidden";
+        ShowCodeButton.Content = "Hide code";
+    }
+
+    private void HideCode() { CodeText.Text = "hidden"; ShowCodeButton.Content = "Show code"; CopyButton.Content = "Copy invite"; }
+
+    private void RemovePlayerClicked(object sender, RoutedEventArgs e) { if (sender is Button { Tag: string id }) _engine.Lobby?.Remove(id); }
+
+    private void LeaveLobbyClicked(object sender, RoutedEventArgs e) => _engine.LeaveLobby();
+
+    // ---------------------------------------------------------------- maps page, continued
 
     private void MapPicked(object sender, SelectionChangedEventArgs e)
     {
         if (MapList.SelectedItem is not MapRow row) return;
-        _engine.PreviewMap(row.Map);
+        _engine.PickMap(row.Map);
     }
 
     private void HideMapClicked(object sender, RoutedEventArgs e) { MapList.SelectedItem = null; _engine.HideMap(byUser: true); }

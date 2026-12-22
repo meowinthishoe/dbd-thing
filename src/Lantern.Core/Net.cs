@@ -34,12 +34,14 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
     public const string Gemini = "generativelanguage.googleapis.com";
     public const string Claude = "api.anthropic.com";
     public const string Callouts = "hens333.com";
+    public const string Relay = "ntfy.sh";
 
     public static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<string, string>
     {
         [Gemini] = "Translate chat (Gemini)",
         [Claude] = "Translate chat (Claude)",
         [Callouts] = "Download callout maps",
+        [Relay] = "Lobby (encrypted)",
     };
 
     public static HttpClient CreateClient(NetLog log) =>
@@ -51,6 +53,14 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
             AutomaticDecompression = DecompressionMethods.All,
         }))
         { Timeout = TimeSpan.FromSeconds(60), MaxResponseContentBufferSize = 32 * 1024 * 1024 };
+
+    /// <summary>For the lobby's one long-running answer: same guard, no overall time limit.</summary>
+    public static HttpClient CreateListener(NetLog log)
+    {
+        var client = CreateClient(log);
+        client.Timeout = Timeout.InfiniteTimeSpan;
+        return client;
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {

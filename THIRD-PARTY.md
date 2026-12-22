@@ -5,7 +5,7 @@ Lantern's setup contains these, unchanged:
 - **.NET and WPF**: Copyright (c) .NET Foundation and Contributors. MIT License.
 - **SkiaSharp**: Copyright (c) 2015-2016 Xamarin, Inc., Copyright (c) 2017-2018 Microsoft Corporation. MIT License. It includes **Skia**, Copyright (c) 2011 Google Inc., BSD 3-Clause License.
 
-The setup itself is made with **Inno Setup**, Copyright (C) Jordan Russell and Martijn Laan.
+The setup itself is made with **NSIS**, Copyright (C) 1999-2023 Contributors, zlib/libpng license.
 
 The callout pictures are by Lethia and diesermerlin and are not part of Lantern. They are downloaded from hens333.com when you press the button for them.
 

@@ -9,10 +9,16 @@ public sealed class Settings
     public bool AutoMap { get; set; } = true;
     public string MapStyle { get; set; } = "classic";          // classic | dark
     public bool MapInWindow { get; set; }                      // a normal window instead of one over the game
-    public string MapCorner { get; set; } = "TopRight";
+    public int MapX { get; set; } = 100;                       // place in the free room: 0 left, 100 right
+    public int MapY { get; set; }                              // 0 top, 100 bottom
+    public int MapRotation { get; set; }                       // degrees, clockwise
+    public bool MapNames { get; set; } = true;                 // the name under pictures that do not carry one
     public int MapSize { get; set; } = 38;                     // percent of the game's height
     public int MapOpacity { get; set; } = 90;
     public bool HideInMenus { get; set; } = true;
+
+    // Lobby
+    public string PlayerName { get; set; } = "";
 
     // Chat
     public bool ChatOn { get; set; }
@@ -31,8 +37,6 @@ public sealed class Settings
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, IgnoreReadOnlyProperties = true, NumberHandling = JsonNumberHandling.Strict };
 
-    /// <summary>No bottom corners: the map name and the menu button must stay visible to be read.</summary>
-    public static readonly string[] Corners = ["TopLeft", "TopRight", "MiddleLeft", "MiddleRight"];
     public static readonly string[] Languages =
     [
         "English", "Spanish", "Portuguese (Brazil)", "French", "German", "Italian", "Dutch", "Polish", "Czech", "Swedish", "Romanian",
@@ -63,7 +67,10 @@ public sealed class Settings
     public Settings Checked()
     {
         if (MapStyle is not ("classic" or "dark")) MapStyle = "classic";
-        if (!Corners.Contains(MapCorner)) MapCorner = "TopRight";
+        MapX = Math.Clamp(MapX, 0, 100);
+        MapY = Math.Clamp(MapY, 0, 100);
+        MapRotation = (MapRotation % 360 + 360) % 360;
+        PlayerName = Lobby.CleanName(PlayerName);
         if (Service is not ("gemini" or "claude")) Service = "gemini";
         if (!Languages.Contains(Language)) Language = "English";
         MapSize = Math.Clamp(MapSize, 15, 55);

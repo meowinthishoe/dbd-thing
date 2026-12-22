@@ -79,9 +79,9 @@ public partial class SafetyTests
     }
 
     [Fact]
-    public void Only_three_hosts_are_reachable()
+    public void Only_four_hosts_are_reachable()
     {
-        Assert.Equal(["api.anthropic.com", "generativelanguage.googleapis.com", "hens333.com"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["api.anthropic.com", "generativelanguage.googleapis.com", "hens333.com", "ntfy.sh"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
         // one HttpClient in the whole program, and it is the guarded one
         var clients = Sources().Where(s => s.Text.Contains("SocketsHttpHandler", StringComparison.Ordinal) || s.Text.Contains("new HttpClient(", StringComparison.Ordinal)).Select(s => s.Name);
         Assert.Equal(["Net.cs"], clients);
@@ -95,11 +95,21 @@ public partial class SafetyTests
         Assert.All(starts, s => Assert.Equal("MainWindow.xaml.cs", s.Name));
     }
 
+    /// <summary>A misspelt resource only shows up when the window opens, which this test cannot do.</summary>
+    [Fact]
+    public void Every_resource_the_window_names_exists()
+    {
+        var sources = Sources().ToDictionary(s => s.Name, s => s.Text);
+        var known = Regex.Matches(sources["App.xaml"], "x:Key=\"(\\w+)\"").Select(m => m.Groups[1].Value).ToHashSet();
+        var used = Regex.Matches(sources["MainWindow.xaml"], @"\{StaticResource (\w+)\}").Select(m => m.Groups[1].Value).Distinct();
+        Assert.All(used, u => Assert.Contains(u, known));
+    }
+
     [Fact]
     public void Never_asks_for_administrator_rights()
     {
         Assert.Contains("level=\"asInvoker\" uiAccess=\"false\"", File.ReadAllText(Path.Combine(Root(), "src", "Lantern", "app.manifest")));
-        Assert.Contains("PrivilegesRequired=lowest", File.ReadAllText(Path.Combine(Root(), "installer", "lantern.iss")));
+        Assert.Contains("RequestExecutionLevel user", File.ReadAllText(Path.Combine(Root(), "installer", "lantern.nsi")));
     }
 
     [GeneratedRegex(@"\[DllImport\([^\]]*\)\]\s*(?:\[return:[^\]]*\]\s*)?public static extern [\w?]+ (\w+)\(")]

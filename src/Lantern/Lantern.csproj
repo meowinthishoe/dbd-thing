@@ -21,4 +21,8 @@
     <Using Remove="System.Drawing" />
     <Using Include="Lantern.Core" />
   </ItemGroup>
+  <!-- 100 MB of debugging data nobody needs to download -->
+  <Target Name="DropNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup><ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" /></ItemGroup>
+  </Target>
 </Project>
