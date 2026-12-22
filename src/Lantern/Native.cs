@@ -62,6 +62,17 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)]
     public struct Point { public int X, Y; }
 
+    /// <summary>
+    /// Moves one of Lantern's own windows. On the way to a screen with another scaling Windows resizes the window by
+    /// itself, so it is put there again when the size is not the wanted one.
+    /// </summary>
+    public static void Put(nint window, PixelRect at, uint flags)
+    {
+        SetWindowPos(window, Topmost, at.X, at.Y, at.Width, at.Height, flags);
+        if (GetClientRect(window, out var r) && (r.Right - r.Left != at.Width || r.Bottom - r.Top != at.Height))
+            SetWindowPos(window, Topmost, at.X, at.Y, at.Width, at.Height, flags);
+    }
+
     public const int ExStyle = -20;
     public const int ExTransparent = 0x20, ExToolWindow = 0x80, ExNoActivate = 0x08000000;
     public const nint Topmost = -1;

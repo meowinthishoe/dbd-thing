@@ -83,6 +83,7 @@ internal sealed class Engine : IDisposable
         if (Places.Same(Places.SettingsFolder, folder)) return;
         if (useThoseThere)
         {
+            Places.UseForSettings(folder);                      // throws when the choice cannot be saved: then nothing has changed
             Settings = Settings.Load(Places.SettingsFile(folder));
             Budget.PerDay = Settings.DailyLimit;
             Budget.Restore(Settings.UsedDay, Settings.UsedCount);
@@ -92,8 +93,8 @@ internal sealed class Engine : IDisposable
         {
             try { Settings.Save(Places.SettingsFile(folder)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new PlaceException("The settings could not be saved there. Nothing was changed."); }
+            Places.UseForSettings(folder);
         }
-        Places.UseForSettings(folder);
         try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         RefreshMap();
     }
@@ -102,6 +103,7 @@ internal sealed class Engine : IDisposable
     {
         await Task.Run(() => Places.MovePictures(folder));
         Library = new CalloutLibrary(Places.PicturesFolder, PictureConverter.ToPng);
+        MapCatalog.Learn([.. MapCatalog.Learned, .. Library.Index.Maps]);       // the folder may have clocks from before
         RefreshMap();
     }
 
@@ -132,7 +134,7 @@ internal sealed class Engine : IDisposable
     }
 
     private int _traced;
-    private void Trace(Exception e)
+    internal void Trace(Exception e)
     {
         if (_traced++ > 50) return;
         try { File.AppendAllText(Path.Combine(Places.Home, "errors.txt"), $"{DateTime.Now:s} {e}\n\n"); }
@@ -152,18 +154,19 @@ internal sealed class Engine : IDisposable
     private async Task MapLook()
     {
         var game = GameWindow.Find();
-        GameSeen?.Invoke(game is not null);
+        var there = game is not null || GameWindow.Exists();
+        GameSeen?.Invoke(there);
         Place(game);
         if (_busyReading) return;
-        if (game is null) _scene.GameClosed();
+        if (!there) { _scene.GameClosed(); _look = 0; }        // a match goes on while the game is only minimized
         if (!Settings.AutoMap)
         {
             MapStatus?.Invoke(Light.Off, "Off. Pick maps by hand on the Maps page.");
-            if (!Settings.ChatOn) return;                       // then the screen is never read
+            if (!Settings.ChatOn) { _scene.GameClosed(); return; }      // then the screen is never read, and nobody knows where the game is
         }
         else if (!_reader.Available) { MapStatus?.Invoke(Light.Trouble, "Windows text recognition is missing. Add English under Windows Settings > Language."); }
-        else if (game is null) MapStatus?.Invoke(Light.Waiting, "Waiting for the game window.");
-        else if (!game.InFront) MapStatus?.Invoke(Light.Waiting, "Paused while the game is in the background.");
+        else if (!there) MapStatus?.Invoke(Light.Waiting, "Waiting for the game window.");
+        else if (game is not { InFront: true }) MapStatus?.Invoke(Light.Waiting, "Paused while the game is in the background.");
         if (!_reader.Available || game is not { InFront: true }) return;
 
         _busyReading = true;
@@ -185,14 +188,21 @@ internal sealed class Engine : IDisposable
             {
                 Budget.NewScreen();
                 // a map picked while still in the menu waits for the match; one that was up during a match is done
-                if (_mapShown && Settings.HideInMenus && (SeenOutside || before == Scene.Kind.Match)) { HideMap(byUser: false); Lobby?.MatchOver(); }
+                if (before == Scene.Kind.Match || _mapShown && SeenOutside)
+                {
+                    if (_mapShown && Settings.HideInMenus) HideMap(byUser: false);
+                    Lobby?.MatchOver();                         // also when this player had hidden the map or keeps it in menus
+                }
             }
+            var begins = before != Scene.Kind.Match && _scene.Now == Scene.Kind.Match;
+            if (begins) { _watch.Reset(); _history.Clear(); }   // the next chat is a new one: the same words are news there
             if (!SeenOutside) _outside = _scene.Now != Scene.Kind.Menu && _mapShown && !signs.Button && !signs.MainMenu ? _outside + 1 : 0;
 
-            if (Settings.AutoMap && map is not null && !(map.Id == _dismissed.Id && DateTime.Now < _dismissed.Until) && (!_mapShown || map.Id != _map?.Id))
+            if (Settings.AutoMap && map is not null && !(map.Id == _dismissed.Id && DateTime.Now < _dismissed.Until))
             {
-                ShowMap(map);
-                Lobby?.Pick(map, byHand: false);
+                var other = !_mapShown || map.Id != _map?.Id;
+                if (other) ShowMap(map);
+                if (other || begins) Lobby?.Pick(map, byHand: false);       // the picture may be up already, picked by hand or kept from before
             }
             Place(GameWindow.Find());
             if (!Settings.AutoMap) return;
@@ -211,6 +221,7 @@ internal sealed class Engine : IDisposable
 
     private bool InMenu => Settings.HideInMenus && _scene.Now == Scene.Kind.Menu;
 
+    internal Scene.Kind Where => _scene.Now;
     public MapInfo? CurrentMap => _mapShown ? _map : null;
 
     public void ShowMap(MapInfo map)
@@ -218,26 +229,37 @@ internal sealed class Engine : IDisposable
         if (!_mapShown || _map?.Id != map.Id) _outside = 0;
         _map = map;
         _mapShown = true;
-        var callout = Library.Find(map, Settings.MapStyle);
-        var picture = callout is null ? null : Pictures.Load(callout.Path);
-        _picture = picture is not null;
-        if (picture is not null)
-        {
-            // the classic pictures carry their name, the dark ones do not
-            var note = !callout!.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style == "dark" && Settings.MapNames ? map.Name : "";
-            _mapOverlay.Set(picture, note, Settings.MapOpacity, Settings.MapRotation);
-            if (Settings.MapInWindow)
-            {
-                if (_mapWindow is null)
-                {
-                    _mapWindow = new MapWindow();
-                    _mapWindow.Closed += (_, _) => _mapWindow = null;
-                }
-                _mapWindow.Set(picture, map.Name, Settings.MapRotation);
-                if (!_mapWindow.IsVisible) _mapWindow.Show();
-            }
-        }
+        Draw(map);
+        if (_mapWindow is { IsVisible: false }) _mapWindow.Show();
         Place(GameWindow.Find());
+    }
+
+    private void Draw(MapInfo map)
+    {
+        var callout = Library.Find(map, Settings.MapStyle);
+        var picture = callout is null ? null : Load(callout.Path);
+        _picture = picture is not null;
+        // the classic pictures carry their name, the dark ones do not
+        var note = callout is null ? "" : !callout.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style == "dark" && Settings.MapNames ? map.Name : "";
+        if (picture is not null) _mapOverlay.Set(picture, note, Settings.MapOpacity, Settings.MapRotation);
+        if (!Settings.MapInWindow) return;
+        if (_mapWindow is null)
+        {
+            var window = _mapWindow = new MapWindow();
+            // closed by the user: the same as hiding the map, so that it does not come back with the next change of a setting
+            window.Closed += (_, _) => { if (_mapWindow == window) { _mapWindow = null; if (_mapShown) HideMap(byUser: true); } };
+        }
+        _mapWindow.Set(picture, map.Name, Settings.MapRotation);
+    }
+
+    private (string Path, DateTime Written, System.Windows.Media.Imaging.BitmapSource? Picture) _loaded;
+
+    /// <summary>The last picture stays in memory: the sliders draw it again on every step.</summary>
+    private System.Windows.Media.Imaging.BitmapSource? Load(string path)
+    {
+        var written = File.GetLastWriteTimeUtc(path);
+        if (_loaded.Picture is null || _loaded.Path != path || _loaded.Written != written) _loaded = (path, written, Pictures.Load(path));
+        return _loaded.Picture;
     }
 
     public void HideMap(bool byUser)
@@ -245,18 +267,22 @@ internal sealed class Engine : IDisposable
         if (byUser && _map is not null) _dismissed = (_map.Id, DateTime.Now.AddSeconds(45));
         _mapShown = false;
         _previewUntil = default;
+        if (byUser) _mapWindow?.Hide();                         // after a match it stays: it is in nobody's way there
         Place(GameWindow.Find());
     }
 
     public void ToggleMap()
     {
-        if (_mapShown) HideMap(byUser: true);
+        if (InSight) HideMap(byUser: true);
         else if (_map is not null)
         {
             _scene.Asked(DateTime.Now);
             if (InMenu) PreviewMap(_map); else ShowMap(_map);
         }
     }
+
+    /// <summary>Not so for a map that waits for the match while a menu is up: there the shortcut shows it.</summary>
+    private bool InSight => Settings.MapInWindow ? _mapWindow?.IsVisible == true : _mapShown && (!InMenu || DateTime.Now < _previewUntil);
 
     /// <summary>A click or the search: shown here and in the lobby.</summary>
     public void PickMap(MapInfo map)
@@ -285,8 +311,9 @@ internal sealed class Engine : IDisposable
     /// <summary>After a change in the settings.</summary>
     public void RefreshMap()
     {
-        if (!Settings.MapInWindow) { _mapWindow?.Close(); _mapWindow = null; }
-        if (_mapShown && _map is not null) ShowMap(_map);
+        if (!Settings.MapInWindow && _mapWindow is { } window) { _mapWindow = null; window.Close(); }
+        if (_map is null) return;
+        if (_mapShown) ShowMap(_map); else if (_mapWindow is not null) Draw(_map);
     }
 
     private void Place(GameWindow? game)
@@ -356,8 +383,9 @@ internal sealed class Engine : IDisposable
 
     public void ChatChanged()
     {
-        _keyProblem = null;
+        _keyProblem = _trouble = null;
         _watch.Reset();
+        _history.Clear();
         Budget.NewScreen();
     }
 
@@ -375,8 +403,8 @@ internal sealed class Engine : IDisposable
         if (_keyProblem is not null) { ChatStatus?.Invoke(Light.Trouble, _keyProblem); return; }
         if (Budget.DayIsUsedUp(DateTime.Now)) { ChatStatus?.Invoke(Light.Trouble, $"Daily limit of {Settings.DailyLimit} reached. Continues tomorrow."); return; }
         var game = GameWindow.Find();
-        if (game is null) { ChatStatus?.Invoke(Light.Waiting, "Waiting for the game window."); return; }
-        if (!game.InFront) { ChatStatus?.Invoke(Light.Waiting, "Paused while the game is in the background."); return; }
+        if (game is null && !GameWindow.Exists()) { ChatStatus?.Invoke(Light.Waiting, "Waiting for the game window."); return; }
+        if (game is not { InFront: true }) { ChatStatus?.Invoke(Light.Waiting, "Paused while the game is in the background."); return; }
         if (_reader.Available && _look < 3) return;             // which screen this is comes first
         if (!_scene.ChatPossible(DateTime.Now))
         {
@@ -385,13 +413,16 @@ internal sealed class Engine : IDisposable
         }
         if (_asking) return;
 
-        var area = Settings.ChatArea.On(game.Bounds);
+        var marked = Settings.ChatArea;
+        var area = marked.On(game.Bounds);
         var (shot, changed) = await Task.Run(() =>
         {
             var s = Shot.Take(area);
             return (s, s is not null && _watch.Look(GrayImage.FromBgraMin(s.Bgra, s.Width, s.Height, s.Stride)));
         });
-        if (_trouble is null) ChatStatus?.Invoke(Light.On, _watch.HasText ? $"Reading the chat. {Budget.Used} pictures sent today." : $"No chat text in the marked area. {Budget.Used} pictures sent today.");
+        if (!Settings.ChatOn || Settings.ChatArea != marked) return;        // switched off or marked anew while the picture was taken
+        if (_trouble is not null) ChatStatus?.Invoke(Light.Trouble, _trouble);
+        else ChatStatus?.Invoke(Light.On, _watch.HasText ? $"Reading the chat. {Budget.Used} pictures sent today." : $"No chat text in the marked area. {Budget.Used} pictures sent today.");
         // Looked away while the picture was taken? Then it may show something else: never send it.
         if (shot is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;
         _watch.MarkSent();
@@ -435,6 +466,8 @@ internal sealed class Engine : IDisposable
             else Budget.Refused(DateTime.Now, e.RetryAfter);
             ChatStatus?.Invoke(Light.Trouble, e.Message);
         }
+        catch (OperationCanceledException) { }                  // Lantern closes
+        catch (Exception e) { Trace(e); }
         finally
         {
             _asking = false;
@@ -450,7 +483,7 @@ internal sealed class Engine : IDisposable
         Save();
         _mapOverlay.Close();
         _chatOverlay.Close();
-        _mapWindow?.Close();
+        if (_mapWindow is { } window) { _mapWindow = null; window.Close(); }
         _http.Dispose();
     }
 }

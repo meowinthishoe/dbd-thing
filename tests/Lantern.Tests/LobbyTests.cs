@@ -22,7 +22,8 @@ public class LobbyTests
         public bool Up;
         public event Action<string>? Received;
         public event Action<bool>? Connected;
-        public void Start() { room.Wires.Add(this); Set(true); }
+        public bool Slow;
+        public void Start() { room.Wires.Add(this); if (!Slow) Set(true); }
         public void Set(bool up) { Up = up; Connected?.Invoke(up); }
         public void Hear(string text) => Received?.Invoke(text);
         public Task<bool> SendAsync(string text) { if (!Up || room.Refuse) return Task.FromResult(false); room.Say(text); return Task.FromResult(true); }
@@ -36,9 +37,9 @@ public class LobbyTests
         public readonly List<string> Shown = [];
     }
 
-    private Friend Enter(Room room, Invite invite, string name, bool host = false)
+    private Friend Enter(Room room, Invite invite, string name, bool host = false, bool slow = false)
     {
-        var wire = new Wire(room);
+        var wire = new Wire(room) { Slow = slow };
         var f = new Friend { Lobby = new Lobby(invite, name, host, wire, () => _now), Wire = wire };
         f.Lobby.MapPicked += (m, by) => f.Shown.Add($"{m.Id} by {by}");
         f.Lobby.Start();
@@ -159,6 +160,51 @@ public class LobbyTests
     }
 
     [Fact]
+    public void A_map_picked_before_the_connection_stands_is_not_lost()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "A", host: true, slow: true);
+        host.Lobby.Pick(Map("coal-tower"), byHand: false);                  // on the screen already when the lobby is made
+        host.Wire.Set(true);
+        var guest = Enter(room, invite, "B");
+        Pass(20, host, guest);
+        Assert.Equal(["coal-tower by A"], guest.Shown);
+
+        // a guest who waits for the host: the map counts when the lobby has none, and gives way when it has one
+        var (room2, invite2) = (new Room(), Invite.Create());
+        var early = Enter(room2, invite2, "B");
+        Pass(12, early);
+        early.Lobby.Pick(Map("dead-sands"), byHand: false);
+        var late = Enter(room2, invite2, "A", host: true);
+        Pass(40, late, early);
+        Assert.Equal(["dead-sands by B"], late.Shown);
+
+        var third = Enter(room2, invite2, "C", slow: true);
+        third.Lobby.Pick(Map("coal-tower"), byHand: false);
+        third.Wire.Set(true);
+        Pass(20, late, early, third);
+        Assert.Equal(["dead-sands by B"], third.Shown);
+        Assert.Single(late.Shown);
+    }
+
+    [Fact]
+    public void A_host_that_crashed_is_noticed_and_welcome_back()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "A", host: true);
+        var guest = Enter(room, invite, "B");
+        Pass(20, host, guest);
+        host.Wire.Set(false);                                               // no goodbye
+        Pass(12 * 60, guest);
+        Assert.Equal(LobbyStatus.WaitingForHost, guest.Lobby.Status);
+        host.Wire.Set(true);
+        Pass(40, host, guest);
+        Assert.Equal(LobbyStatus.In, guest.Lobby.Status);
+        Pass(60 * 60, host, guest);
+        Assert.Equal(LobbyStatus.In, guest.Lobby.Status);
+    }
+
+    [Fact]
     public void Clicking_wildly_or_an_evening_of_play_stays_far_below_the_relays_limits()
     {
         var (room, invite) = (new Room(), Invite.Create());
@@ -240,6 +286,8 @@ public class LobbyTests
         Assert.Equal(invite.Channel, Invite.Parse($"Join my Lantern lobby: {invite.Code}")!.Channel);
         Assert.Equal(invite.Channel, Invite.Parse("  " + invite.Code.ToLowerInvariant().Replace("-", " ") + "\n")!.Channel);
         Assert.Equal(invite.Channel, Invite.Parse(invite.Code.Replace("-", "").Replace('0', 'O').Replace('1', 'l'))!.Channel);
+        Assert.Equal(invite.Channel, Invite.Parse($"come join this game {invite.Code}")!.Channel);          // four words that look like a code
+        Assert.Equal(invite.Channel, Invite.Parse($"play dead your turn {invite.Code.Replace("-", " ")}")!.Channel);
         Assert.Null(Invite.Parse("7K3M-Q9XA-0FTB"));
         Assert.Null(Invite.Parse(""));
         Assert.NotEqual(Invite.Create().Code, invite.Code);

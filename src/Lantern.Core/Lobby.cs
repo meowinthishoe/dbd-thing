@@ -27,6 +27,7 @@ public sealed class Lobby : IDisposable
 {
     public const int MaxPlayers = 4;
     private static readonly TimeSpan SayHello = TimeSpan.FromMinutes(10), Gone = TimeSpan.FromMinutes(25), Retry = TimeSpan.FromSeconds(30), SendEvery = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan HostGone = TimeSpan.FromSeconds(60);      // the host answers every hello
     private const int Burst = 5;
 
     private readonly Lock _lock = new();
@@ -43,6 +44,7 @@ public sealed class Lobby : IDisposable
     private bool _connected, _disposed, _leaving, _sending;
     private bool _stateDue, _helloDue;
     private string? _pickDue;
+    private DateTime? _asked;                              // guest: a hello went out and nothing came back yet
     private DateTime _nextHello, _joining, _refill, _notBefore;
     private double _tokens = Burst;
 
@@ -102,12 +104,15 @@ public sealed class Lobby : IDisposable
 
     // ---------------------------------------------------------------- what this player does
 
-    /// <summary>This player's map, read from the screen or clicked. Nothing is sent when the lobby has it already.</summary>
+    /// <summary>
+    /// This player's map, read from the screen or clicked. Nothing is sent when the lobby has it already. Before the
+    /// connection stands or the host has answered, it waits.
+    /// </summary>
     public void Pick(MapInfo map, bool byHand)
     {
         lock (_lock)
         {
-            if (Status != LobbyStatus.In || (map.Id == _map && !byHand)) return;
+            if (Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed || (map.Id == _map && !byHand)) return;
             if (IsHost) Accept(map.Id, _name);
             else _pickDue = map.Id;
         }
@@ -165,6 +170,7 @@ public sealed class Lobby : IDisposable
                 // after a quarter of an hour without a host, ask less often
                 _nextHello = now + (Status == LobbyStatus.In || now - _joining > TimeSpan.FromMinutes(15) ? SayHello : Retry);
             }
+            if (Status == LobbyStatus.In && !IsHost && now - _asked > HostGone) { Status = LobbyStatus.WaitingForHost; _joining = now; _nextHello = now; changed = true; }
             if (Status == LobbyStatus.Connecting && !IsHost && now - _joining > TimeSpan.FromSeconds(8)) { Status = LobbyStatus.WaitingForHost; changed = true; }
         }
         if (changed) Changed?.Invoke();
@@ -185,6 +191,7 @@ public sealed class Lobby : IDisposable
                 else if (Status is LobbyStatus.Connecting or LobbyStatus.WaitingForHost or LobbyStatus.In)
                 {
                     if (Status == LobbyStatus.Connecting) _joining = _now();
+                    _asked = null;
                     _helloDue = true;                       // the answer also brings whatever was missed
                     _nextHello = _now() + Retry;
                 }
@@ -264,6 +271,8 @@ public sealed class Lobby : IDisposable
         }
         _host = note.From;
         _sequence = note.Sequence;
+        _asked = null;
+        var joined = Status != LobbyStatus.In;
         Status = LobbyStatus.In;
         _nextHello = _now() + SayHello;
         _members.Clear();
@@ -273,7 +282,7 @@ public sealed class Lobby : IDisposable
         _round = note.Round;
         _map = note.Map;
         if (!news || MapCatalog.ById(note.Map) is not { } map) return null;
-        if (_pickDue == note.Map) _pickDue = null;
+        if (_pickDue == note.Map || joined) _pickDue = null;     // the lobby had its map before this player was in it
         return (map, NameOf(note.By));
     }
 
@@ -298,7 +307,7 @@ public sealed class Lobby : IDisposable
                 _tokens = Math.Min(Burst, _tokens + (now - _refill) / SendEvery);
                 _refill = now;
                 if (_disposed || _leaving || _sending || !_connected || _tokens < 1 || now < _notBefore) return;
-                if (_helloDue) { note = new Note { Kind = "hello", From = _me, Name = _name }; _helloDue = false; }
+                if (_helloDue) { note = new Note { Kind = "hello", From = _me, Name = _name }; _helloDue = false; _asked ??= now; }
                 else if (_pickDue is not null && Status == LobbyStatus.In) { note = new Note { Kind = "pick", From = _me, Map = _pickDue }; _pickDue = null; }
                 else if (_stateDue)
                 {
@@ -320,7 +329,7 @@ public sealed class Lobby : IDisposable
                 if (note.Kind == "state" && ok) _full.Clear();
                 if (!ok)
                 {
-                    if (note.Kind == "hello") _helloDue = true;
+                    if (note.Kind == "hello") { _helloDue = true; _asked = null; }
                     else if (note.Kind == "pick") _pickDue ??= note.Map;
                     else _stateDue = true;
                     _notBefore = _now() + TimeSpan.FromSeconds(20);

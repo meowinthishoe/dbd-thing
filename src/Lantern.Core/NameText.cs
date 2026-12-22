@@ -10,7 +10,7 @@ public static class NameText
     public static string Key(string text)
     {
         var sb = new StringBuilder(text.Length);
-        foreach (var c in text.Normalize(NormalizationForm.FormD))
+        foreach (var c in Apart(text))
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;
             if (char.IsLetterOrDigit(c)) sb.Append(char.ToUpperInvariant(c));
@@ -18,10 +18,22 @@ public static class NameText
         return sb.ToString();
     }
 
+    /// <summary>Letters and their accents as separate characters. Half an emoji (a text cut in the middle) is dropped: Normalize refuses it.</summary>
+    private static string Apart(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!char.IsSurrogate(text[i])) continue;
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { i++; continue; }
+            text = text.Remove(i--, 1);
+        }
+        return text.Normalize(NormalizationForm.FormD);
+    }
+
     public static string Slug(string text)
     {
         var sb = new StringBuilder(text.Length);
-        foreach (var c in text.Normalize(NormalizationForm.FormD).ToLowerInvariant())
+        foreach (var c in Apart(text).ToLowerInvariant())
         {
             if (char.IsAsciiLetterOrDigit(c)) sb.Append(c);
             else if ((c is ' ' or '-' or '_' or '/') && sb.Length > 0 && sb[^1] != '-') sb.Append('-');

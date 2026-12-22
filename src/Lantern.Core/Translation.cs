@@ -84,7 +84,8 @@ public static class ChatPrompt
                 {
                     var s = m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
                     s = new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
-                    return s.Length <= max ? s : s[..max];
+                    if (s.Length <= max) return s;
+                    return char.IsHighSurrogate(s[max - 1]) ? s[..(max - 1)] : s[..max];        // never half an emoji
                 }
                 var original = Text("original", 500);
                 if (original.Length == 0) continue;
@@ -96,6 +97,16 @@ public static class ChatPrompt
             return list;
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw new TranslateException(TranslateProblem.BadAnswer, "The service's answer could not be read.");
+        }
+    }
+
+    /// <summary>Takes an answer apart. One that is built differently than expected is a bad answer, not a crash.</summary>
+    internal static T Read<T>(JsonDocument answer, Func<JsonElement, T> read)
+    {
+        try { return read(answer.RootElement); }
+        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException)
         {
             throw new TranslateException(TranslateProblem.BadAnswer, "The service's answer could not be read.");
         }
@@ -127,7 +138,7 @@ public static class ChatPrompt
 
     private static TranslateException Problem(HttpResponseMessage response, string body)
     {
-        var retry = response.Headers.RetryAfter?.Delta ?? RetryDelay(body);
+        var retry = response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow) ?? RetryDelay(body);
         return response.StatusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
@@ -154,7 +165,7 @@ public static class ChatPrompt
             using var doc = JsonDocument.Parse(body);
             foreach (var d in doc.RootElement.GetProperty("error").GetProperty("details").EnumerateArray())
                 if (d.TryGetProperty("retryDelay", out var v) && v.GetString() is { } s &&
-                    double.TryParse(s.TrimEnd('s'), System.Globalization.CultureInfo.InvariantCulture, out var seconds))
+                    double.TryParse(s.TrimEnd('s'), System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds is >= 0 and <= 86400)
                     return TimeSpan.FromSeconds(seconds);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
@@ -195,7 +206,7 @@ public sealed class GeminiTranslator(HttpClient http, string key, string model) 
             ["safetySettings"] = safety,
         };
         using var doc = await ChatPrompt.SendAsync(http, Request(HttpMethod.Post, $"models/{model}:generateContent", body), ct).ConfigureAwait(false);
-        return ChatPrompt.Parse(AnswerText(doc.RootElement));
+        return ChatPrompt.Parse(ChatPrompt.Read(doc, AnswerText));
     }
 
     internal static string AnswerText(JsonElement root)
@@ -214,8 +225,13 @@ public sealed class GeminiTranslator(HttpClient http, string key, string model) 
     public async Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct)
     {
         using var doc = await ChatPrompt.SendAsync(http, Request(HttpMethod.Get, "models?pageSize=1000", null), ct).ConfigureAwait(false);
+        return ChatPrompt.Read(doc, Models);
+    }
+
+    private static IReadOnlyList<string> Models(JsonElement root)
+    {
         var names = new List<string>();
-        if (doc.RootElement.TryGetProperty("models", out var models))
+        if (root.TryGetProperty("models", out var models))
             foreach (var m in models.EnumerateArray())
             {
                 var name = (m.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "").Replace("models/", "");
@@ -269,7 +285,7 @@ public sealed class ClaudeTranslator(HttpClient http, string key, string model) 
             }),
         };
         using var doc = await ChatPrompt.SendAsync(http, Request(HttpMethod.Post, "messages", body), ct).ConfigureAwait(false);
-        return ChatPrompt.Parse(AnswerText(doc.RootElement));
+        return ChatPrompt.Parse(ChatPrompt.Read(doc, AnswerText));
     }
 
     internal static string AnswerText(JsonElement root)
@@ -285,8 +301,21 @@ public sealed class ClaudeTranslator(HttpClient http, string key, string model) 
     public async Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct)
     {
         using var doc = await ChatPrompt.SendAsync(http, Request(HttpMethod.Get, "models?limit=100", null), ct).ConfigureAwait(false);
-        var names = doc.RootElement.TryGetProperty("data", out var data)
-            ? data.EnumerateArray().Select(m => m.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "").Where(ChatPrompt.IsModelName).ToList()
+        return ChatPrompt.Read(doc, Models);
+    }
+
+    /// <summary>Older models refuse a request like ours. The service says what each one can do; where it does not, the model stays in the list.</summary>
+    private static bool Fits(JsonElement model)
+    {
+        if (!model.TryGetProperty("capabilities", out var can) || can.ValueKind != JsonValueKind.Object) return true;
+        return new[] { "effort", "structured_outputs", "image_input" }.All(what =>
+            !can.TryGetProperty(what, out var c) || c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("supported", out var s) || s.ValueKind != JsonValueKind.False);
+    }
+
+    private static IReadOnlyList<string> Models(JsonElement root)
+    {
+        var names = root.TryGetProperty("data", out var data)
+            ? data.EnumerateArray().Where(Fits).Select(m => m.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "").Where(ChatPrompt.IsModelName).ToList()
             : [];
         return [.. names.OrderByDescending(n => n == DefaultModel)];
     }

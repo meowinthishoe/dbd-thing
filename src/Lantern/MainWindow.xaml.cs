@@ -76,9 +76,14 @@ public partial class MainWindow : Window
         var h = new WindowInteropHelper(this).Handle;
         HwndSource.FromHwnd(h)!.AddHook(Hook);
         const uint keys = Native.ModControl | Native.ModAlt | Native.ModNoRepeat;
-        Native.RegisterHotKey(h, MapKey, keys, 'M');
-        Native.RegisterHotKey(h, ChatKey, keys, 'T');
-        Native.RegisterHotKey(h, SearchKeyId, keys, 'F');
+        var taken = new List<string>();
+        foreach (var (id, key) in new[] { (MapKey, 'M'), (ChatKey, 'T'), (SearchKeyId, 'F') })
+            if (!Native.RegisterHotKey(h, id, keys, key)) taken.Add("Ctrl+Alt+" + key);
+        if (taken.Count > 0)
+        {
+            KeysNote.Text = $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Close that program and start Lantern again.";
+            KeysNote.Visibility = Visibility.Visible;
+        }
         _engine.Start();
     }
 
@@ -257,7 +262,7 @@ public partial class MainWindow : Window
             s.MapInWindow = where == "Window";
             if (OverlayPlacement.Presets.TryGetValue(where, out var at)) (s.MapX, s.MapY) = at;
         }
-        if (sender == LanguageBox) s.Language = (string)LanguageBox.SelectedItem;
+        if (sender == LanguageBox) { s.Language = (string)LanguageBox.SelectedItem; _engine.ChatChanged(); }     // what is on the screen is translated anew
         if (sender == ServiceBox && s.Service != Picked(ServiceBox))
         {
             s.Service = Picked(ServiceBox);
@@ -330,7 +335,14 @@ public partial class MainWindow : Window
     private void GetKeyClicked(object sender, RoutedEventArgs e) =>
         OpenInBrowser(_engine.Settings.Service == "claude" ? "https://platform.claude.com/settings/keys" : "https://aistudio.google.com/apikey");
 
-    private static void OpenInBrowser(string address) => Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+    private static void OpenInBrowser(string address) => Open(address);
+
+    /// <summary>A page in the browser, a folder in the Explorer.</summary>
+    private static void Open(string what)
+    {
+        try { Process.Start(new ProcessStartInfo(what) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { MessageBox.Show("Windows could not open this:\n\n" + what, "Lantern"); }
+    }
 
     private async void TestClicked(object sender, RoutedEventArgs e)
     {
@@ -366,12 +378,16 @@ public partial class MainWindow : Window
         var before = WindowState;
         WindowState = WindowState.Minimized;                    // the game comes back to the front by itself
         await Task.Delay(700);
+        // nothing else is ever copied: when another window is in front, wait a little for a click into the game
+        for (var i = 0; i < 40 && GameWindow.Exists() && GameWindow.Find() is not { InFront: true }; i++) await Task.Delay(200);
         var game = GameWindow.Find();
-        var shot = game is null ? null : Shot.Take(game.Bounds);
+        var shot = game is { InFront: true } ? Shot.Take(game.Bounds) : null;
         if (game is null || shot is null)
         {
             WindowState = before;
-            AreaState.Text = "The game window was not found. Start the game in borderless or windowed mode, open the chat, and try again.";
+            AreaState.Text = GameWindow.Exists()
+                ? "The game was not in front. Press the button again, then click into the game within a few seconds."
+                : "The game window was not found. Start the game in borderless or windowed mode, open the chat, and try again.";
             return;
         }
         var picker = new AreaPicker(shot, game.Bounds);
@@ -400,7 +416,14 @@ public partial class MainWindow : Window
     }
 
     // kept in memory, so that typing never waits for the disk
-    private readonly Dictionary<(string, DateTime), BitmapSource?> _thumbnails = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, DateTime), BitmapSource?> _thumbnails = [];
+
+    /// <summary>Reads the small pictures beside the window's thread, so that the Maps page opens without a wait.</summary>
+    private void PrepareThumbnails()
+    {
+        var style = _engine.Settings.MapStyle;
+        _ = Task.Run(() => { foreach (var m in MapCatalog.All) Thumbnail(m, style); });
+    }
 
     private BitmapSource? Thumbnail(MapInfo map, string style)
     {
@@ -457,6 +480,7 @@ public partial class MainWindow : Window
         }
         try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, recursive: true); }       // the setup of the last update
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+        if (IsVisible) PrepareThumbnails();
         await DailyLook();
         _hourly.Tick += async (_, _) => await DailyLook();      // Lantern may run for days next to the clock
         _hourly.Start();
@@ -471,7 +495,7 @@ public partial class MainWindow : Window
         var now = DateTime.UtcNow;
         var none = CalloutLibrary.Styles.Any(style => _engine.Library.Count(style) == 0);
         if (none || (_engine.Settings.LookForMaps && now - _engine.Library.Index.Checked > TimeSpan.FromHours(23))) await Download(everything: false, quiet: !none);
-        if (_engine.Settings.LookForUpdates && now - _updateLooked > TimeSpan.FromHours(23)) { _updateLooked = now; await Check(quiet: true); }
+        if (_engine.Settings.LookForUpdates && now - _updateLooked > TimeSpan.FromHours(23) && await Check(quiet: true)) _updateLooked = now;      // no connection yet: again in an hour
     }
 
     private void FillChangelog()
@@ -483,9 +507,10 @@ public partial class MainWindow : Window
 
     private async void CheckUpdateClicked(object sender, RoutedEventArgs e) => await Check(quiet: false);
 
-    private async Task Check(bool quiet)
+    /// <returns>True when GitHub has answered.</returns>
+    private async Task<bool> Check(bool quiet)
     {
-        if (_updating) return;
+        if (_updating) return false;
         CheckButton.IsEnabled = false;
         try
         {
@@ -498,8 +523,9 @@ public partial class MainWindow : Window
             UpdateButton.Content = $"Update to {_update?.Version}";
             UpdateState.Text = _update is null ? $"You have version {Current}, the newest one."
                 : $"Version {_update.Version} is available, you have {Current}. Lantern closes for a moment and opens again.";
+            return true;
         }
-        catch (UpdateException x) { if (!quiet) UpdateState.Text = x.Message; }
+        catch (UpdateException x) { if (!quiet) UpdateState.Text = x.Message; return false; }
         finally { CheckButton.IsEnabled = true; }
     }
 
@@ -617,6 +643,12 @@ public partial class MainWindow : Window
         _engine.PickMap(row.Map);
     }
 
+    /// <summary>The map that is marked already, clicked once more: no change of the selection, but the user wants to see it.</summary>
+    private void MapClicked(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject at && ItemsControl.ContainerFromElement(MapList, at) is ListBoxItem { IsSelected: true, Content: MapRow row }) _engine.PickMap(row.Map);
+    }
+
     private void HideMapClicked(object sender, RoutedEventArgs e) { MapList.SelectedItem = null; _engine.HideMap(byUser: true); }
 
     private async void DownloadClicked(object sender, RoutedEventArgs e)
@@ -626,10 +658,12 @@ public partial class MainWindow : Window
 
     private async void AgainClicked(object sender, RoutedEventArgs e) => await Download(everything: true, quiet: false);
 
+    private bool _moving;
+
     /// <param name="quiet">The daily look: only speaks up when there is something new.</param>
     private async Task Download(bool everything, bool quiet)
     {
-        if (_download is not null) return;
+        if (_download is not null || _moving) return;
         using var download = _download = new CancellationTokenSource();
         AgainButton.IsEnabled = false;
         DownloadButton.Content = "Cancel";
@@ -651,24 +685,32 @@ public partial class MainWindow : Window
         {
             if (!quiet) say = "The download did not work: " + x.Message;
         }
-        _download = null;
-        AgainButton.IsEnabled = true;
+        finally
+        {
+            _download = null;
+            AgainButton.IsEnabled = true;
+        }
         ListMaps();
         if (say is not null) MapCount.Text = say + " " + MapCount.Text;
     }
 
-    private void ImportClicked(object sender, RoutedEventArgs e)
+    private async void ImportClicked(object sender, RoutedEventArgs e)
     {
         var style = _engine.Settings.MapStyle;
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = $"Folder with {style} callout pictures (the file names say which map)" };
         if (dialog.ShowDialog(this) != true) return;
+        ImportButton.IsEnabled = SettingsPage.IsEnabled = false;        // the pictures' folder must not move meanwhile
+        MapCount.Text = "Reading the pictures…";
         try
         {
-            var n = _engine.Library.Import(dialog.FolderName, style);
+            var library = _engine.Library;
+            var n = await Task.Run(() => library.Import(dialog.FolderName, style));
             ListMaps();
+            if (n > 0) _engine.RefreshMap();
             MapCount.Text = n == 0 ? "No file name in that folder matches a map." : $"{n} pictures imported as {style}.";
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { MapCount.Text = "That folder cannot be read."; }
+        finally { ImportButton.IsEnabled = SettingsPage.IsEnabled = true; }
     }
 
     // ---------------------------------------------------------------- settings page
@@ -723,8 +765,9 @@ public partial class MainWindow : Window
                 if (_download is not null) throw new PlaceException("The clocks are still downloading. Try again when they are done.");
                 ShowFolders("Moving the pictures…");
                 SettingsPage.IsEnabled = MapsPage.IsEnabled = false;
+                _moving = true;
                 try { await _engine.MovePictures(folder); }
-                finally { SettingsPage.IsEnabled = MapsPage.IsEnabled = true; }
+                finally { _moving = false; SettingsPage.IsEnabled = MapsPage.IsEnabled = true; }
                 ListMaps();
             }
             else
@@ -749,6 +792,6 @@ public partial class MainWindow : Window
         var folder = (string)((Button)sender).Tag == "pictures" ? _engine.Places.PicturesFolder : _engine.Places.SettingsFolder;
         try { Directory.CreateDirectory(folder); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { ShowFolders("That folder cannot be opened."); return; }
-        Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+        Open(folder);
     }
 }

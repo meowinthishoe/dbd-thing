@@ -52,15 +52,25 @@ public sealed class Settings
         "Hungarian", "Greek", "Turkish", "Russian", "Ukrainian", "Arabic", "Chinese (Simplified)", "Chinese (Traditional)", "Japanese", "Korean", "Thai", "Vietnamese",
     ];
 
+    /// <summary>There is a file, but it could not be used. It is put aside before these settings take its place.</summary>
+    [JsonIgnore] public bool FileUnusable { get; private set; }
+
     public static Settings Load(string path)
     {
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            return File.Exists(path) ? (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new()).Checked() : new();
-        }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            return new();
+            try
+            {
+                return File.Exists(path) ? (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new()).Checked() : new();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 5)
+            {
+                Thread.Sleep(100);                              // a virus scanner or a synced folder holds it for a moment
+            }
+            catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return new() { FileUnusable = true };
+            }
         }
     }
 
@@ -69,6 +79,8 @@ public sealed class Settings
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + ".new";
         File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
+        if (FileUnusable && File.Exists(path)) File.Move(path, path + ".old", overwrite: true);
+        FileUnusable = false;
         File.Move(temp, path, overwrite: true);
     }
 

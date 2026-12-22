@@ -85,7 +85,7 @@ internal static class SelfTest
             game = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Left = 0, Top = 0, Width = 1000, Height = 700, Topmost = true, Background = Scenery(), Content = new Grid { Children = { banner, button, list } } };
             game.Show();
             var handle = new WindowInteropHelper(game).Handle;
-            GameWindow.Stand = () => GameWindow.From(handle) is { } g ? g with { InFront = true } : null;
+            GameWindow.Stand = handle;
 
             await Until(() => main.Engine.CurrentMap?.Id == "coal-tower-ii", 15, "map was not recognised");
             await Until(() => Overlay() is { IsVisible: true }, 5, "overlay is not visible");
@@ -106,6 +106,11 @@ internal static class SelfTest
             banner.Visibility = Visibility.Collapsed;
             await Task.Delay(2500);
             Need(main.Engine.CurrentMap is not null, "stays during the match");
+            game.WindowState = WindowState.Minimized;
+            await Task.Delay(2500);
+            Need(!overlay.IsVisible && main.Engine.Where == Scene.Kind.Match, "minimized: nothing is drawn, but it is still a match");
+            game.WindowState = WindowState.Normal;
+            await Until(() => overlay.IsVisible, 5, "overlay did not come back with the game");
             button.Visibility = Visibility.Visible;
             await Until(() => main.Engine.CurrentMap is null, 15, "map did not go away in the menu");
             Need(!overlay.IsVisible, "overlay hidden");
@@ -118,6 +123,10 @@ internal static class SelfTest
             main.Engine.PickMap(MapCatalog.ById("coal-tower")!);
             await Task.Delay(9500);
             Need(main.Engine.CurrentMap is not null && Overlay() is not { IsVisible: true }, "a map picked in the lobby waits for the match");
+            main.Engine.ToggleMap();
+            Need(main.Engine.CurrentMap is not null && Overlay() is { IsVisible: true }, "the shortcut shows a map that waits");
+            main.Engine.ToggleMap();
+            Need(main.Engine.CurrentMap is null && Overlay() is not { IsVisible: true }, "and hides it again");
             button.Visibility = Visibility.Collapsed;
             return "recognised, shown, hidden after the match, in the main menu and in the lobby";
 
@@ -142,6 +151,27 @@ internal static class SelfTest
         });
 
         game?.Close();
+        GameWindow.Stand = 0;
+        await Check("map in its own window", async () =>
+        {
+            main.Engine.Settings.MapInWindow = true;
+            main.Engine.ShowMap(MapCatalog.ById("coal-tower")!);
+            var window = Application.Current.Windows.OfType<MapWindow>().Single();
+            Need(window.IsVisible && window.HasPicture, "picture");
+            main.Engine.ShowMap(MapCatalog.ById("the-game")!);
+            Need(!window.HasPicture, "the picture of another map stays");
+            main.Engine.ToggleMap();
+            Need(!window.IsVisible && main.Engine.CurrentMap is null, "shortcut hides");
+            main.Engine.ToggleMap();
+            Need(window.IsVisible, "shortcut shows again");
+            window.Close();
+            Need(main.Engine.CurrentMap is null, "closing is hiding");
+            main.Engine.RefreshMap();
+            await Task.Delay(300);
+            Need(!Application.Current.Windows.OfType<MapWindow>().Any(), "comes back by itself");
+            main.Engine.Settings.MapInWindow = false;
+            return "shown, hidden, closed";
+        });
         await Check("folders can be moved", async () =>
         {
             var engine = main.Engine;

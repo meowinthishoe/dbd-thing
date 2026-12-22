@@ -51,7 +51,10 @@ public sealed partial class CalloutDownloader(HttpClient http, CalloutLibrary li
     /// <param name="everything">Also pictures that are here and unchanged.</param>
     public async Task<DownloadResult> RunAsync(bool everything, IProgress<(int Done, int Total)>? progress, CancellationToken ct)
     {
-        var (pictures, unknown) = Read(await http.GetStringAsync(Site + "/callouts/", ct).ConfigureAwait(false));
+        string page;
+        try { page = await http.GetStringAsync(Site + "/callouts/", ct).ConfigureAwait(false); }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new HttpRequestException("the site took too long to answer."); }
+        var (pictures, unknown) = Read(page);
         var index = library.Index;
         var newMaps = MapCatalog.Learn([.. index.Maps, .. unknown]);
         var links = pictures

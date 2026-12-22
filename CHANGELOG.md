@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.13.0 - 2026-12-22
+
+- Lobby: the map that is on your screen when you create a lobby now reaches the others. A map read before the host has answered is no longer lost either.
+- Lobby: when the host's Lantern crashed or lost its connection, the others are told after a while.
+- Lobby: the same map twice in a row is passed on, also when the host had hidden it.
+- Minimizing the game no longer counts as the end of the match, so no chat pictures are sent when you come back to it.
+- Chat: the same words in a new match are translated again. Switching translation off takes effect at once.
+- Chat: a problem that is solved no longer stays in the status line, and an odd answer from the service can no longer close Lantern.
+- Chat: Claude models that do not work with Lantern are no longer offered.
+- "Mark chat area" waits until the game is in front, so it never shows another window.
+- Ctrl+Alt+M shows a map that waits for the match, and also works with "Own window". That window no longer comes back after you closed it, and no longer keeps the picture of another map.
+- Clicking a map that is marked already shows it again.
+- Lantern says so when another program uses one of its shortcuts.
+- Damaged settings are kept as settings.json.old instead of being lost.
+- The Maps page opens faster, and importing pictures no longer freezes the window.
+- The daily look for an update is repeated when there was no connection.
+
 ## 0.12.0 - 2026-12-22
 
 - The map now also goes away in the main menu and the lobby, not only on the screen after a match. A map you pick there waits until the match starts.

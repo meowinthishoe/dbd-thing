@@ -71,6 +71,48 @@ public class ChatTests
         Assert.Equal(retry, e.RetryAfter?.TotalSeconds);
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""{"models":3,"data":[3],"candidates":[3],"stop_reason":"end_turn"}""")]
+    [InlineData("""{"models":[3],"data":3,"candidates":[{"content":{"parts":3}}],"stop_reason":"end_turn","content":[{}]}""")]
+    public async Task Answers_of_another_shape_are_a_plain_problem(string body)
+    {
+        var http = Guarded(new Fake((_, _) => Json(body)));
+        foreach (IChatTranslator t in new IChatTranslator[] { new GeminiTranslator(http, "k", "m"), new ClaudeTranslator(http, "k", "m") })
+        {
+            Assert.Equal(TranslateProblem.BadAnswer, (await Assert.ThrowsAsync<TranslateException>(() => t.ReadAsync([1], "English", default))).Problem);
+            Assert.Equal(TranslateProblem.BadAnswer, (await Assert.ThrowsAsync<TranslateException>(() => t.ModelsAsync(default))).Problem);
+        }
+    }
+
+    [Fact]
+    public async Task Claude_models_that_refuse_our_request_are_not_offered()
+    {
+        var fake = new Fake((_, _) => Json("""{"data":[{"id":"claude-old","capabilities":{"effort":{"supported":false},"structured_outputs":{"supported":true}}},{"id":"claude-new","capabilities":{"effort":{"supported":true}}},{"id":"claude-unknown","capabilities":null},{"id":"claude-haiku-5-5"}]}"""));
+        Assert.Equal(["claude-haiku-5-5", "claude-new", "claude-unknown"], await new ClaudeTranslator(Guarded(fake), "k", "x").ModelsAsync(default));
+    }
+
+    [Fact]
+    public void A_long_message_is_not_cut_inside_an_emoji()
+    {
+        var m = ChatPrompt.Parse(JsonSerializer.Serialize(new { messages = new[] { new { player = "A", original = new string('a', 499) + "😀 and more", language = "", foreign = true, translation = "y" } } }));
+        Assert.Equal(499, m[0].Original.Length);
+        Assert.Single(new ChatHistory().Add(m));
+        Assert.Equal("AB", NameText.Key("a\ud83d b\ude00"));
+    }
+
+    [Fact]
+    public async Task Starting_over_while_a_picture_is_looked_at_does_no_harm()
+    {
+        var w = new ChatWatch();
+        var picture = Picture(0, "Ana: hello everyone");
+        var looks = Task.Run(() => { for (var i = 0; i < 60; i++) if (w.Look(picture)) w.MarkSent(); });
+        while (!looks.IsCompleted) { w.Reset(); w.TakeBack(); await Task.Yield(); }
+        await looks;
+        w.Reset();
+        Assert.Equal(1, Sent(w, 6, _ => picture));
+    }
+
     [Fact]
     public async Task Models_are_filtered()
     {

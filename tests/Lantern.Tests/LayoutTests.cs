@@ -73,7 +73,13 @@ public class LayoutTests
             Assert.Equal((55, "classic", 100, 270, "bAlb", "English", ""), (s.MapSize, s.MapStyle, s.MapX, s.MapRotation, s.PlayerName, s.Language, s.GeminiKey));
             Assert.False(s.ChatArea.IsUsable);
             File.WriteAllText(path, "{broken");
-            Assert.Equal(38, Settings.Load(path).MapSize);
+            s = Settings.Load(path);
+            Assert.Equal(38, s.MapSize);
+            s.Save(path);                                                        // the damaged file is put aside, not lost
+            Assert.Equal("{broken", File.ReadAllText(path + ".old"));
+            s.Save(path);
+            Assert.Equal("{broken", File.ReadAllText(path + ".old"));
+            Assert.False(Settings.Load(path).FileUnusable);
         }
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
     }

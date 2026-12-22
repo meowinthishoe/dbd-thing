@@ -100,7 +100,12 @@ public partial class SafetyTests
     public void Programs_are_never_started_except_browser_folder_and_the_checked_update()
     {
         var starts = Sources().SelectMany(s => s.Text.Split('\n').Where(l => l.Contains("Process.Start", StringComparison.Ordinal)).Select(l => (s.Name, l.Trim()))).ToList();
-        Assert.Equal(3, starts.Count);
+        Assert.Equal(2, starts.Count);
+        Assert.Single(starts, s => s.Item2 == "try { Process.Start(new ProcessStartInfo(what) { UseShellExecute = true }); }");
+        var window = Sources().Single(s => s.Name == "MainWindow.xaml.cs").Text;
+        Assert.Equal(["Open(address)", "Open(folder)", "Open(string what)"], Regex.Matches(window, @"(?<![\w.])Open\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
+        Assert.Equal(["OpenInBrowser(Updater.Page)", "OpenInBrowser(_engine.Settings.Service == \"claude\" ? \"https://platform.claude.com/settings/keys\" : \"https://aistudio.google.com/apikey\")", "OpenInBrowser(string address)"],
+            Regex.Matches(window, @"OpenInBrowser\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
         Assert.Single(starts, s => s.Item2 == "Process.Start(new ProcessStartInfo(setup, \"/S /UPDATE\") { UseShellExecute = false });");
         Assert.All(starts, s => Assert.Equal("MainWindow.xaml.cs", s.Name));
     }

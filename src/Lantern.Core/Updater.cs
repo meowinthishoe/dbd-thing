@@ -74,13 +74,13 @@ public sealed partial class Updater(HttpClient http, Version current)
     /// <summary>Returns the path of the checked setup. Anything else is deleted again.</summary>
     public async Task<string> DownloadAsync(Update update, string folder, IProgress<int>? percent, CancellationToken ct)
     {
-        Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, update.FileName);
         var part = path + ".part";
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromMinutes(20));
         try
         {
+            Directory.CreateDirectory(folder);
             using var first = await GetAsync($"https://{GuardedHandler.Releases}/repos/{Repository}/releases/assets/{update.AssetId}", "application/octet-stream", limit.Token).ConfigureAwait(false);
             // GitHub answers with the address of its file store. The guard refuses any other place.
             if (first.StatusCode != HttpStatusCode.Found || first.Headers.Location is not { IsAbsoluteUri: true } place) throw new UpdateException("The download is not available.");

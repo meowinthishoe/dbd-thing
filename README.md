@@ -8,7 +8,7 @@ A small Windows helper for Dead by Daylight. It does three things:
 
 You can also find a map by typing a few letters and pressing Enter, and drag the overlay anywhere, resize it, turn it or make it see-through.
 
-> **Status:** version 0.9 is a first test version. GitHub installs and tries it on a real Windows before each release, with a stand-in window playing the game. It has not yet been tried next to the real game, or with a real translation key.
+> **Status:** Lantern is still a test version. GitHub installs and tries it on a real Windows before each release, with a stand-in window playing the game. It has not yet been tried next to the real game, or with a real translation key.
 
 ## Install
 
@@ -20,7 +20,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 
 | Shortcut | Does |
 |---|---|
-| Ctrl+Alt+M | show or hide the map |
+| Ctrl+Alt+M | show or hide the map, also one that waits for the match |
 | Ctrl+Alt+F | open the map search |
 | Ctrl+Alt+T | show or hide the translations |
 

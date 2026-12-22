@@ -41,7 +41,7 @@ internal abstract class OverlayWindow : Window
         if (!IsVisible) { Show(); _at = default; }
         if (r == _at) return;
         _at = r;
-        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.Topmost, r.X, r.Y, r.Width, r.Height, Native.NoActivate);
+        Native.Put(new WindowInteropHelper(this).Handle, r, Native.NoActivate);
     }
 }
 
@@ -143,6 +143,7 @@ internal sealed class ChatOverlay : OverlayWindow
 internal sealed class MapWindow : Window
 {
     private readonly Image _image = new() { Stretch = Stretch.Uniform, Margin = new Thickness(8) };
+    private readonly TextBlock _none = new() { Foreground = Look.Quiet, FontSize = 16, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
     public MapWindow()
     {
@@ -151,12 +152,16 @@ internal sealed class MapWindow : Window
         ShowActivated = false;
         Background = Look.Ground;
         Icon = Look.Icon;
-        Content = _image;
+        Content = new Grid { Children = { _none, _image } };
     }
 
-    public void Set(BitmapSource picture, string name, int degrees)
+    internal bool HasPicture => _image.Source is not null;
+
+    /// <param name="picture">null: there is none for this map, and the one of another map must not stay.</param>
+    public void Set(BitmapSource? picture, string name, int degrees)
     {
         _image.Source = picture;
+        _none.Text = picture is null ? $"{name}: no callout picture yet." : "";
         _image.LayoutTransform = Pictures.Turn(degrees);
         Title = name;
     }
@@ -227,7 +232,7 @@ internal sealed class AreaPicker : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.SetWindowPos(new WindowInteropHelper(this).Handle, Native.Topmost, _game.X, _game.Y, _game.Width, _game.Height, 0);
+        Native.Put(new WindowInteropHelper(this).Handle, _game, 0);
     }
 
     private void Draw(Point to)

@@ -32,10 +32,16 @@ public sealed partial class Invite
     /// <summary>Finds the code in whatever was pasted, for example a whole chat message.</summary>
     public static Invite? Parse(string text)
     {
-        var match = Pattern().Match(text.ToUpperInvariant());
-        if (!match.Success) return null;
-        var code = new string([.. match.Value.Where(char.IsAsciiLetterOrDigit).Select(c => c switch { 'O' => '0', 'I' or 'L' => '1', _ => c })]);
-        return code.All(Letters.Contains) ? new Invite(Group(code)) : null;
+        // four ordinary words of four letters look like a code, too: one with dashes is meant first, then the last one
+        text = text.ToUpperInvariant();
+        var found = new List<(string Code, bool Dashes)>();
+        for (var m = Pattern().Match(text); m.Success; m = Pattern().Match(text, m.Index + 1))
+        {
+            var code = new string([.. m.Value.Where(char.IsAsciiLetterOrDigit).Select(c => c switch { 'O' => '0', 'I' or 'L' => '1', _ => c })]);
+            if (code.All(Letters.Contains)) found.Add((code, m.Groups[1].Value == "-"));
+        }
+        if (found.Count == 0) return null;
+        return new Invite(Group(found.Find(f => f.Dashes).Code ?? found[^1].Code));
     }
 
     private static string Group(string s) => $"{s[..4]}-{s[4..8]}-{s[8..12]}-{s[12..]}";

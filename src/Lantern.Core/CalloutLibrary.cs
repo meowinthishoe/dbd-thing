@@ -55,8 +55,12 @@ public sealed class CalloutLibrary(string folder, Func<byte[], byte[]?> toPng)
         {
             if (!ImportTypes.Contains(Path.GetExtension(file).ToLowerInvariant())) continue;
             if (MapMatcher.FromLabel(Path.GetFileNameWithoutExtension(file)) is not { } map) continue;
-            if (new FileInfo(file).Length > MaxBytes) continue;
-            try { Save(style, map, File.ReadAllBytes(file)); n++; }
+            try
+            {
+                if (new FileInfo(file).Length > MaxBytes) continue;
+                Save(style, map, File.ReadAllBytes(file));
+                n++;
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
         }
         return n;

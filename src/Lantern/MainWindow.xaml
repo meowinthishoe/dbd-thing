@@ -33,6 +33,7 @@
         <StackPanel>
           <TextBlock Text="Home" Style="{StaticResource H1}"/>
           <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Leave Lantern open while you play. Set the game to borderless or windowed so it can sit on top."/>
+          <TextBlock x:Name="KeysNote" Style="{StaticResource Body}" Foreground="{StaticResource Amber}" Margin="0,0,0,14" Visibility="Collapsed"/>
           <Border Style="{StaticResource CardBox}">
             <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel>
@@ -79,7 +80,7 @@
           <WrapPanel Margin="0,0,0,10">
             <Button x:Name="DownloadButton" Style="{StaticResource Main}" Content="Download all clocks" Click="DownloadClicked" Margin="0,0,8,8"/>
             <Button x:Name="AgainButton" Content="Load all again" Click="AgainClicked" Margin="0,0,8,8"/>
-            <Button Content="Import from a folder" Click="ImportClicked" Margin="0,0,8,8"/>
+            <Button x:Name="ImportButton" Content="Import from a folder" Click="ImportClicked" Margin="0,0,8,8"/>
             <Button Content="Hide map" Click="HideMapClicked" Margin="0,0,8,8"/>
           </WrapPanel>
           <Expander x:Name="LookBox" Header="Overlay: place, size, turn" Margin="0,0,0,12">
@@ -100,7 +101,7 @@
             </Grid>
           </Expander>
         </StackPanel>
-        <ListBox x:Name="MapList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="MapPicked">
+        <ListBox x:Name="MapList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="MapPicked" PreviewMouseLeftButtonDown="MapClicked">
           <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
           <ListBox.ItemTemplate><DataTemplate>
             <StackPanel Width="142" Margin="2,4">

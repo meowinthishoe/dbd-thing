@@ -14,39 +14,49 @@ public sealed class ChatWatch
     private readonly List<Strokes> _before = [];
     private readonly List<Strokes> _sent = [];
     private Strokes? _now;
+    private readonly Lock _lock = new();             // looks happen beside the window's thread, which may start over meanwhile
 
     public bool HasText { get; private set; }
 
     /// <returns>True once a line that was not sent yet stands still.</returns>
     public bool Look(GrayImage gray)
     {
-        var relief = gray.Relief(10, 2.0);
-        if (_now is not null && (_now.Width != gray.Width || _now.Height != gray.Height)) Reset();
-        _now = new Strokes(relief, StrokeLevel);
-        var lines = TextLines.Find(relief, StrokeLevel).Where(l => _before.Count >= Steady && _before.All(b => b.Has(_now, l, 0))).ToList();
-        _before.Add(_now);
-        if (_before.Count > Steady) _before.RemoveAt(0);
-        HasText = lines.Count > 0;
-        return HasText && !_sent.Any(s => s.HasAll(_now, lines));
+        lock (_lock)
+        {
+            var relief = gray.Relief(10, 2.0);
+            if (_now is not null && (_now.Width != gray.Width || _now.Height != gray.Height)) Reset();
+            _now = new Strokes(relief, StrokeLevel);
+            var lines = TextLines.Find(relief, StrokeLevel).Where(l => _before.Count >= Steady && _before.All(b => b.Has(_now, l, 0))).ToList();
+            _before.Add(_now);
+            if (_before.Count > Steady) _before.RemoveAt(0);
+            HasText = lines.Count > 0;
+            return HasText && !_sent.Any(s => s.HasAll(_now, lines));
+        }
     }
 
     /// <summary>The picture of the last look goes out: what is in it is not new any more.</summary>
     public void MarkSent()
     {
-        if (_now is null) return;
-        _sent.Add(_now);
-        if (_sent.Count > Remember) _sent.RemoveAt(0);
+        lock (_lock)
+        {
+            if (_now is null) return;
+            _sent.Add(_now);
+            if (_sent.Count > Remember) _sent.RemoveAt(0);
+        }
     }
 
     /// <summary>That picture was not read after all; look at the same text again.</summary>
-    public void TakeBack() { if (_sent.Count > 0) _sent.RemoveAt(_sent.Count - 1); }
+    public void TakeBack() { lock (_lock) if (_sent.Count > 0) _sent.RemoveAt(_sent.Count - 1); }
 
     public void Reset()
     {
-        _before.Clear();
-        _sent.Clear();
-        _now = null;
-        HasText = false;
+        lock (_lock)
+        {
+            _before.Clear();
+            _sent.Clear();
+            _now = null;
+            HasText = false;
+        }
     }
 
     /// <summary>Which pixels are bright, and the same one pixel wider on all sides.</summary>
