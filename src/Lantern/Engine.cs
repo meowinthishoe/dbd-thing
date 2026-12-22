@@ -198,7 +198,6 @@ internal sealed class Engine : IDisposable
                 }
             }
             var begins = before != Scene.Kind.Match && _scene.Now == Scene.Kind.Match;
-            if (begins) { _watch.Reset(); _history.Clear(); }   // the next chat is a new one: the same words are news there
             if (!SeenOutside) _outside = _scene.Now != Scene.Kind.Menu && _mapShown && !signs.Button && !signs.MainMenu ? _outside + 1 : 0;
 
             if (Settings.AutoMap && map is not null && !(map.Id == _dismissed.Id && DateTime.Now < _dismissed.Until))
@@ -377,7 +376,8 @@ internal sealed class Engine : IDisposable
     // ---------------------------------------------------------------- chat
 
     private bool _asking;
-    private int _round;                    // counts changes of area, language, service: an answer from before is not wanted any more
+    private int _round;                    // counts changes of the chat settings: a problem from before says nothing any more
+    private int _memory;                   // counts how often everything was forgotten: an answer from before is not wanted any more
     private int? _found;                   // messages in the last answer
 
     public string StoredKey => Settings.Service == "claude" ? Settings.ClaudeKey : Settings.GeminiKey;
@@ -386,16 +386,19 @@ internal sealed class Engine : IDisposable
         ? new ClaudeTranslator(_http, key, Settings.ClaudeModel)
         : new GeminiTranslator(_http, key, Settings.GeminiModel);
 
-    public void ChatChanged()
+    /// <param name="again">Another area or language: what is on the screen is read again. Otherwise it is not paid for twice.</param>
+    public void ChatChanged(bool again = true)
     {
         _round++;
-        _found = null;
         _keyProblem = _trouble = null;
+        Budget.NewScreen();
+        if (!again) return;
+        _memory++;
+        _found = null;
         PictureSent?.Invoke(null, "");
         _watch.Reset();
         _inputBar.Reset();
         _history.Clear();
-        Budget.NewScreen();
     }
 
     public void ToggleChat()
@@ -439,16 +442,18 @@ internal sealed class Engine : IDisposable
         else ChatStatus?.Invoke(_found == 0 ? Light.Waiting : Light.On, ChatNotes.Reading(_watch.HasText, _found, changed ? Budget.Wait(DateTime.Now) : null, Budget.Used));
         // Looked away while the picture was taken? Then it may show something else: never send it.
         if (shot is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;
+        // a party keeps its chat: lines that were translated before are cut off
+        var from = _watch.NewFrom < shot.Height ? _watch.NewFrom : 0;
         _watch.MarkSent();
-        _ = Ask(shot);
+        _ = Ask(shot.Part(0, from, shot.Width, shot.Height - from).AtLeast(shot.Width / 4), onlyNew: from > 0);
     }
 
     private string? _trouble;
 
-    private async Task Ask(Shot shot)
+    private async Task Ask(Shot shot, bool onlyNew)
     {
         _asking = true;
-        var round = _round;
+        var (round, memory) = (_round, _memory);
         var service = Settings.Service == "claude" ? "Claude" : "Gemini";
         try
         {
@@ -463,26 +468,27 @@ internal sealed class Engine : IDisposable
             {
                 throw new TranslateException(TranslateProblem.NoConnection, "The service took too long.");
             }
-            if (round != _round) return;                        // the same text is sent again for the new settings
+            if (memory != _memory) return;                      // the same text is sent again for the new settings
             _trouble = null;
             _found = seen.Count;
             PictureSent?.Invoke(shot, ChatNotes.Picture(service, seen.Count(m => !m.IsName), seen.Count(m => m.IsName)));
-            var fresh = _history.Add(seen);
+            var fresh = _history.Add(seen, onlyNew);
             Budget.Answered(DateTime.Now, fresh.Count > 0);
             foreach (var m in fresh)
             {
                 Message?.Invoke(m);
-                if (m.Foreign) _chatOverlay.Add(m, Settings.ChatTextSize, Settings.ChatSeconds);
+                if (m.Foreign && Settings.ChatOn) _chatOverlay.Add(m, Settings.ChatTextSize, Settings.ChatSeconds);
             }
             Place(GameWindow.Find());
         }
         catch (TranslateException e)
         {
-            if (round != _round) return;
-            _trouble = e.Message;
-            PictureSent?.Invoke(shot, e.Message);
+            if (memory != _memory) return;
             // read the same text again after the wait, unless the service will not answer this picture anyway
             if (e.Problem is not (TranslateProblem.Refused or TranslateProblem.BadAnswer)) _watch.TakeBack();
+            if (round != _round) return;                        // another key or service by now
+            _trouble = e.Message;
+            PictureSent?.Invoke(shot, e.Message);
             if (e.Problem is TranslateProblem.BadKey or TranslateProblem.BadModel) _keyProblem = e.Message;
             else Budget.Refused(DateTime.Now, e.RetryAfter);
             ChatStatus?.Invoke(Light.Trouble, e.Message);

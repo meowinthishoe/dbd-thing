@@ -20,6 +20,9 @@ public sealed class ChatWatch
 
     public bool HasText { get; private set; }
 
+    /// <summary>The row below the last line that was sent before: only what follows is worth sending.</summary>
+    public int NewFrom { get; private set; }
+
     /// <param name="rows">Only lines above this row count. The picture stays whole, so another height does not make everything new.</param>
     /// <returns>True once a line that was not sent yet stands still.</returns>
     public bool Look(GrayImage gray, int rows = int.MaxValue)
@@ -33,7 +36,17 @@ public sealed class ChatWatch
             _before.Add(_now);
             if (_before.Count > Steady) _before.RemoveAt(0);
             HasText = lines.Count > 0;
-            _new = HasText && !_sent.Any(s => s.HasAll(_now, lines)) ? _new + 1 : 0;
+            var unknown = lines;
+            foreach (var s in _sent.AsEnumerable().Reverse())
+            {
+                var missing = s.Missing(_now, lines);
+                if (missing.Count < unknown.Count) unknown = missing;
+                if (unknown.Count == 0) break;
+            }
+            _new = unknown.Count > 0 ? _new + 1 : 0;
+            if (_new == 0) return false;
+            var first = unknown.Min(l => l.Top);
+            NewFrom = lines.Except(unknown).Where(l => l.Bottom < first).Select(l => l.Bottom + 1).DefaultIfEmpty(0).Max();
             return _new >= Certain;
         }
     }
@@ -88,9 +101,10 @@ public sealed class ChatWatch
                 }
         }
 
-        /// <summary>Every one of these lines is here, at any height. Two alike need two here: "gg" can be written twice.</summary>
-        public bool HasAll(Strokes other, IReadOnlyList<TextLine> lines)
+        /// <summary>The lines that are not here, at any height. Two alike need two here: "gg" can be written twice.</summary>
+        public List<TextLine> Missing(Strokes other, IReadOnlyList<TextLine> lines)
         {
+            var missing = new List<TextLine>();
             var taken = new List<(int Top, int Bottom, int Left, int Right)>();
             foreach (var l in lines)
             {
@@ -104,9 +118,9 @@ public sealed class ChatWatch
                     taken.Add((top, bottom, l.Left, l.Right));
                     found = true;
                 }
-                if (!found) return false;
+                if (!found) missing.Add(l);
             }
-            return true;
+            return missing;
         }
 
         /// <summary>The line of the other picture is here too, moved by some rows.</summary>

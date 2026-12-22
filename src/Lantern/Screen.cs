@@ -42,6 +42,15 @@ internal sealed record Shot(byte[] Bgra, int Width, int Height)
         return new Shot(part, width, height);
     }
 
+    /// <summary>With empty rows below: a very flat picture would be scaled down until nothing can be read.</summary>
+    public Shot AtLeast(int height)
+    {
+        if (height <= Height) return this;
+        var more = new byte[height * Stride];
+        Bgra.CopyTo(more, 0);
+        return new Shot(more, Width, height);
+    }
+
     public System.Windows.Media.Imaging.BitmapSource ToImage()
     {
         var pixels = (byte[])Bgra.Clone();

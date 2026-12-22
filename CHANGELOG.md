@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.5 - 2026-12-22
+
+- Chat: what was translated once is not translated again while Lantern is open. The chat and the names of a party are remembered from match to match, no longer only until the next one starts.
+- Chat: only the new lines are sent, not the whole chat with every new message.
+- Chat: switching translation off and on, or picking another model or key, no longer sends the same chat again.
+
 ## 0.13.4 - 2026-12-22
 
 - Chat: pictures are only sent while the chat itself is open, which Lantern knows by its bar for typing. The tomes, the store and other screens are never sent any more.

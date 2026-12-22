@@ -353,6 +353,45 @@ public class ChatTests
     }
 
     [Fact]
+    public void Only_the_new_lines_are_worth_sending()
+    {
+        var w = new ChatWatch();
+        int Look(params string[] lines)
+        {
+            for (var i = 0; i < 8; i++) if (w.Look(Picture(3 * i, lines))) { w.MarkSent(); return w.NewFrom; }
+            return -1;
+        }
+        const int h = 240, spacing = 25, foot = h - 14;                      // of Picture
+        Assert.Equal(0, Look("Ana: hello everyone", "Bo: hi there all"));
+        Assert.InRange(Look("Ana: hello everyone", "Bo: hi there all", "Ana: good luck to you"), foot - spacing, foot - 13);
+        Assert.InRange(Look("Bo: hi there all", "Ana: good luck to you", "Bo: thanks", "Cy: ready when you are"), foot - 2 * spacing, foot - spacing - 13);
+        Assert.Equal(-1, Look("Bo: hi there all", "Ana: good luck to you", "Bo: thanks", "Cy: ready when you are"));
+    }
+
+    [Fact]
+    public void A_party_chat_is_not_new_after_a_match()
+    {
+        var w = new ChatWatch();
+        string[] chat = ["Ana: hello everyone", "Bo: hi there all"];
+        Assert.Equal(1, Sent(w, 10, i => Picture(3 * i, chat)));
+        for (var match = 1; match < 4; match++)
+        {
+            Assert.Equal(0, Sent(w, 10, i => Picture(90 * match + 3 * i)));       // the chat is closed
+            Assert.Equal(0, Sent(w, 10, i => Picture(200 * match + 3 * i, chat)));
+        }
+    }
+
+    [Fact]
+    public void Words_said_again_show_again_when_only_new_lines_were_sent()
+    {
+        var h = new ChatHistory();
+        ChatMessage gg = new("Bo", "gg", "English", ""), name = new("", "可爱", "Chinese", "cute") { IsName = true };
+        Assert.Equal(2, h.Add([name, gg]).Count);
+        Assert.Equal([gg], h.Add([name, gg], onlyNew: true));                 // the name is known
+        Assert.Empty(h.Add([gg, gg]));
+    }
+
+    [Fact]
     public void What_is_typed_and_where_the_bar_begins_do_not_make_the_chat_new()
     {
         static GrayImage Gray(string typed) => GrayImage.FromBgraMin(Panel(1, 90, typed, true, "Ana: hello everyone"), BarWidth, BarHeight, BarWidth * 4);

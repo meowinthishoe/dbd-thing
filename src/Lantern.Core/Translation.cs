@@ -394,8 +394,9 @@ public sealed class ChatHistory
     private readonly HashSet<string> _names = [];           // shown once, however often the player writes
     private const int Remember = 60;
 
-    /// <summary>The messages of this answer that were not there before, in order.</summary>
-    public IReadOnlyList<ChatMessage> Add(IReadOnlyList<ChatMessage> seen)
+    /// <param name="onlyNew">The picture held nothing but new lines: the same words are said once more.</param>
+    /// <returns>The messages of this answer that were not there before, in order.</returns>
+    public IReadOnlyList<ChatMessage> Add(IReadOnlyList<ChatMessage> seen, bool onlyNew = false)
     {
         // Each known message can explain one message of the new picture, so "gg" written twice shows twice
         var unused = new List<ChatMessage>(_known);
@@ -407,7 +408,7 @@ public sealed class ChatHistory
                 if (_names.Add(m.Original)) fresh.Add(m);
                 continue;
             }
-            var i = unused.FindIndex(k => Same(k, m));
+            var i = onlyNew ? -1 : unused.FindIndex(k => Same(k, m));
             if (i >= 0) unused.RemoveAt(i);
             else fresh.Add(m);
         }

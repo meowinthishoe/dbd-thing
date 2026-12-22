@@ -254,7 +254,7 @@ public partial class MainWindow : Window
         if (sender == ChatOnBox)
         {
             s.ChatOn = ChatOnBox.IsChecked == true;
-            _engine.ChatChanged();
+            _engine.ChatChanged(again: false);
             ShowTexts();
             if (s.ChatOn && (_engine.StoredKey.Length == 0 || !s.ChatArea.IsUsable)) ShowPage(3);      // straight to the missing step
         }
@@ -279,12 +279,12 @@ public partial class MainWindow : Window
             s.Service = Picked(ServiceBox);
             KeyBox.Clear();
             FillModels(null);
-            _engine.ChatChanged();
+            _engine.ChatChanged(again: false);
         }
         if (sender == ModelBox && ModelBox.SelectedItem is string model)
         {
             if (s.Service == "claude") s.ClaudeModel = model; else s.GeminiModel = model;
-            _engine.ChatChanged();
+            _engine.ChatChanged(again: false);
         }
         _engine.Save();
         _engine.RefreshMap();
@@ -375,7 +375,7 @@ public partial class MainWindow : Window
                 KeyBox.Clear();
             }
             FillModels(models);
-            _engine.ChatChanged();
+            _engine.ChatChanged(again: false);
             _engine.Save();
             Say("The key works and is saved, encrypted by Windows for your account.", Look.Good);
         }
