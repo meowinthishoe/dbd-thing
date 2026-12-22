@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.4 - 2026-12-22
+
+- Chat: pictures are only sent while the chat itself is open, which Lantern knows by its bar for typing. The tomes, the store and other screens are never sent any more.
+
 ## 0.13.3 - 2026-12-22
 
 - Chat: the same messages are no longer sent again when the light in the scene changes or the edge of the typing bar seems to move. Only a new line sends a picture.

@@ -272,8 +272,8 @@ public class ChatTests
         return b.GetPixelSpan().ToArray();
     }
 
-    private static int Rows(InputBar bar, byte[] picture, float scale = 1) =>
-        bar.ChatRows(picture, (int)(BarWidth * scale), (int)(BarHeight * scale), (int)(BarWidth * scale) * 4);
+    private static int? Top(InputBar bar, byte[] picture, float scale = 1) =>
+        bar.Top(picture, (int)(BarWidth * scale), (int)(BarHeight * scale), (int)(BarWidth * scale) * 4, (int)(BarTop * scale) / 2);
 
     [Theory]
     [InlineData(1, 90, "Enter text...")]
@@ -286,29 +286,44 @@ public class ChatTests
     public void The_bar_for_typing_is_left_out(float scale, int light, string typed)
     {
         foreach (var lines in new[] { Array.Empty<string>(), ["Ana: hello everyone", "Bo: OOO good game"] })
-            Assert.InRange(Rows(new InputBar(), Panel(scale, light, typed, true, lines), scale) / scale, BarTop - 6, BarTop + 2);
+            {
+            var top = Top(new InputBar(), Panel(scale, light, typed, true, lines), scale);
+            Assert.NotNull(top);
+            Assert.InRange(top.Value / scale, BarTop - 6, BarTop + 2);
+        }
     }
 
     [Theory]
     [InlineData(40)]
     [InlineData(90)]
     [InlineData(170)]
-    public void Without_a_bar_nothing_is_cut_off(int light)
+    public void Without_a_bar_there_is_no_chat(int light)
     {
-        Assert.Equal(BarHeight, Rows(new InputBar(), Panel(1, light, null, false)));
-        Assert.Equal(BarHeight, Rows(new InputBar(), Panel(1, light, null, false, "Ana: hello everyone", "(O) OOO: 0000 @@", "Bo: OOO good game")));
+        Assert.Null(Top(new InputBar(), Panel(1, light, null, false)));
+        Assert.Null(Top(new InputBar(), Panel(1, light, null, false, "Ana: hello everyone", "(O) OOO: 0000 @@", "Bo: OOO good game")));
     }
 
     [Fact]
-    public void The_bar_stays_known_while_typing_and_is_forgotten_when_it_goes()
+    public void The_bar_stays_known_while_typing_but_not_on_another_screen()
     {
         var bar = new InputBar();
-        var top = Rows(bar, Panel(1, 90, "Enter text...", true));
-        for (var i = 0; i < 20; i++) Assert.Equal(top, Rows(bar, Panel(1, 90, "hello this is what I type", false)));
+        var top = Top(bar, Panel(1, 90, "Enter text...", true));
+        Assert.NotNull(top);
+        for (var i = 0; i < 20; i++) Assert.Equal(top, Top(bar, Panel(1, 90, "hello this is what I type", false)));
         var gone = Panel(1, 90, null, false);
-        Assert.Equal(top, Rows(bar, gone));                                   // not at once
-        for (var i = 0; i < 10; i++) Rows(bar, gone);
-        Assert.Equal(BarHeight, Rows(bar, gone));
+        for (var i = 0; i < 10; i++) Assert.Null(Top(bar, gone));              // at once: the tomes must not be sent
+        Assert.Equal(top, Top(bar, Panel(1, 90, "Enter text...", true)));
+    }
+
+    [Fact]
+    public void The_bar_is_looked_for_below_a_box_that_leaves_it_out()
+    {
+        var game = new PixelRect(100, 50, 1920, 1080);
+        var chat = new PixelRect(1540, 630, 350, 210);
+        var around = InputBar.Around(chat, game);
+        Assert.Equal((1508, 630, 1890, 1002), (around.X, around.Y, around.Right, around.Bottom));
+        around = InputBar.Around(new PixelRect(110, 900, 300, 200), game);        // never outside the game
+        Assert.Equal((100, 900, 410, 1130), (around.X, around.Y, around.Right, around.Bottom));
     }
 
     [Fact]
@@ -325,7 +340,7 @@ public class ChatTests
                 for (var i = 0; i < looks; i++)
                 {
                     var p = Panel(1, (int)(light * (1 + 0.25 * Math.Sin(i * 0.7))), "Enter text...", true, lines);
-                    if (!w.Look(GrayImage.FromBgraMin(p, BarWidth, BarHeight, BarWidth * 4), Rows(bar, p))) continue;
+                    if (!w.Look(GrayImage.FromBgraMin(p, BarWidth, BarHeight, BarWidth * 4), Top(bar, p) ?? 0)) continue;
                     n++;
                     w.MarkSent();
                 }

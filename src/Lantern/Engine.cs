@@ -424,15 +424,18 @@ internal sealed class Engine : IDisposable
 
         var marked = Settings.ChatArea;
         var area = marked.On(game.Bounds);
-        var (shot, changed) = await Task.Run(() =>
+        var around = InputBar.Around(area, game.Bounds);
+        var (shot, changed) = await Task.Run<(Shot?, bool)>(() =>
         {
-            var s = Shot.Take(area);
-            if (s is null) return (s, false);
-            var rows = _inputBar.ChatRows(s.Bgra, s.Width, s.Height, s.Stride);        // what the player types is neither looked at nor sent
-            return (s.Top(rows), _watch.Look(GrayImage.FromBgraMin(s.Bgra, s.Width, s.Height, s.Stride), rows));
+            // no bar for typing, no chat: tomes, store and other screens have text, too
+            if (Shot.Take(around) is not { } all || _inputBar.Top(all.Bgra, all.Width, all.Height, all.Stride, area.Height / 2) is not { } bar) return (null, false);
+            var marked = all.Part(area.X - around.X, 0, area.Width, area.Height);
+            var rows = Math.Min(area.Height, bar);                                     // what the player types is neither looked at nor sent
+            return (marked.Part(0, 0, area.Width, rows), _watch.Look(GrayImage.FromBgraMin(marked.Bgra, marked.Width, marked.Height, marked.Stride), rows));
         });
         if (!Settings.ChatOn || Settings.ChatArea != marked) return;        // switched off or marked anew while the picture was taken
         if (_trouble is not null) ChatStatus?.Invoke(Light.Trouble, _trouble);
+        else if (shot is null) ChatStatus?.Invoke(Light.Waiting, "Waiting for the chat. Nothing is sent while its bar for typing is not on the screen.");
         else ChatStatus?.Invoke(_found == 0 ? Light.Waiting : Light.On, ChatNotes.Reading(_watch.HasText, _found, changed ? Budget.Wait(DateTime.Now) : null, Budget.Used));
         // Looked away while the picture was taken? Then it may show something else: never send it.
         if (shot is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;

@@ -1,26 +1,34 @@
 namespace Lantern.Core;
 
 /// <summary>
-/// Finds the bar at the bottom of the chat where the player types ("Enter text..."), so that neither the hint nor an
-/// unfinished message counts as chat. Known by its shape, not its words: a speech bubble on a strip that is darker than
-/// what is above it. Without a bar the whole picture counts.
+/// Finds the bar at the bottom of the chat where the player types ("Enter text..."). Where it is, there is a chat: other
+/// screens have none. What is on it, the hint or an unfinished message, is not chat. Known by its shape, not its words:
+/// a speech bubble on a strip that is darker than what is above it.
 /// </summary>
 public sealed class InputBar
 {
     private const int StrokeLevel = 90;              // of the relief picture, as in ChatWatch
-    private const int Patience = 6;                  // looks without a sign of the bar until it counts as gone
+    private const int Patience = 6;                  // looks without a sign of the bar until its place is forgotten
 
     private (int Width, int Height, int Top, int From, int To)? _bar;
     private int _missed;
     private readonly Lock _lock = new();
 
-    /// <returns>How many rows from the top are chat.</returns>
-    public int ChatRows(ReadOnlySpan<byte> bgra, int width, int height, int stride)
+    /// <summary>The part of the screen to look for it: the marked chat, a little to the left, and what is below.</summary>
+    public static PixelRect Around(PixelRect chat, PixelRect game)
+    {
+        int left = Math.Max(game.X, chat.X - game.Height * 3 / 100), bottom = Math.Min(game.Bottom, chat.Bottom + game.Height * 15 / 100);
+        return new PixelRect(left, chat.Y, chat.Right - left, bottom - chat.Y);
+    }
+
+    /// <param name="lowest">It is not looked for above this row.</param>
+    /// <returns>The row where the bar begins; null when it is not on the screen right now.</returns>
+    public int? Top(ReadOnlySpan<byte> bgra, int width, int height, int stride, int lowest)
     {
         lock (_lock)
         {
             if (_bar is { } b && (b.Width != width || b.Height != height)) _bar = null;
-            if (Find(bgra, width, height, stride) is { } found) 
+            if (Find(bgra, width, height, stride, lowest) is { } found)
             {
                 // the same bar over another scene can seem a row or two higher
                 if (_bar is not { } old || Math.Abs(old.Top - found.Top) > 4) _bar = (width, height, found.Top, found.From, found.To);
@@ -32,26 +40,26 @@ public sealed class InputBar
                 _missed = IsEdge(bgra, stride, known.Top, known.From, known.To) ? 0 : _missed + 1;
                 if (_missed >= Patience) _bar = null;
             }
-            return _bar?.Top ?? height;
+            return _missed == 0 ? _bar?.Top : null;
         }
     }
 
     public void Reset() { lock (_lock) (_bar, _missed) = (null, 0); }
 
-    private static (int Top, int From, int To)? Find(ReadOnlySpan<byte> bgra, int width, int height, int stride)
+    private static (int Top, int From, int To)? Find(ReadOnlySpan<byte> bgra, int width, int height, int stride, int lowest)
     {
         var gray = GrayImage.FromBgraMin(bgra, width, height, stride);
         foreach (var radius in new[] { 10, 22 })                    // the lines are thicker on a 4K screen
-            if (Find(bgra, stride, gray.Relief(radius, 2.0)) is { } found) return found;
+            if (Find(bgra, stride, gray.Relief(radius, 2.0), lowest) is { } found) return found;
         return null;
     }
 
-    private static (int Top, int From, int To)? Find(ReadOnlySpan<byte> bgra, int stride, GrayImage relief)
+    private static (int Top, int From, int To)? Find(ReadOnlySpan<byte> bgra, int stride, GrayImage relief, int lowest)
     {
-        int width = relief.Width, height = relief.Height;
+        var width = relief.Width;
         foreach (var s in TextLines.Shapes(relief, StrokeLevel))
         {
-            if (!IsBubble(relief, s) || s.Top + s.Bottom < height) continue;            // in the lower half
+            if (!IsBubble(relief, s) || s.Top < lowest) continue;
             int from = Math.Max(0, s.Left - s.Height / 4), to = Math.Min(width - 1, s.Left + 8 * s.Height);
             if (to - from < 4 * s.Height) continue;
             for (var y = s.Top - s.Height / 6; y >= Math.Max(2 * s.Height, s.Top - s.Height); y--)
