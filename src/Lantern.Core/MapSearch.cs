@@ -3,8 +3,8 @@ namespace Lantern.Core;
 /// <summary>Type-to-find: every word may be the start or a part of a map name, a short name or a realm, typos included. Best match first.</summary>
 public static class MapSearch
 {
-    private static readonly List<(MapInfo Map, string[] Name, string[] Other, string[] Realm)> Index =
-        MapCatalog.All.Select(m => (m, Words(m.Name), m.Aliases.SelectMany(Words).ToArray(), Words(m.Realm))).ToList();
+    private static readonly PerCatalog<List<(MapInfo Map, string[] Name, string[] Other, string[] Realm)>> Index =
+        new(maps => maps.Select(m => (m, Words(m.Name), m.Aliases.SelectMany(Words).ToArray(), Words(m.Realm))).ToList());
 
     private static string[] Words(string text) =>
         text.Split([' ', '-', '/', '('], StringSplitOptions.RemoveEmptyEntries).Select(NameText.Key).Where(w => w.Length > 0).ToArray();
@@ -14,7 +14,7 @@ public static class MapSearch
         var words = Words(query);
         if (words.Length == 0) return MapCatalog.All;
         List<(MapInfo Map, int Score)> Scored(bool typos) =>
-            [.. Index.Select(e => (e.Map, Score: Total(words, w => Score(w, e.Map, e.Name, e.Other, e.Realm, typos)))).Where(e => e.Score > 0)];
+            [.. Index.Value.Select(e => (e.Map, Score: Total(words, w => Score(w, e.Map, e.Name, e.Other, e.Realm, typos)))).Where(e => e.Score > 0)];
         var found = Scored(typos: false);
         if (found.Count == 0) found = Scored(typos: true);
         return [.. found.OrderByDescending(e => e.Score).Select(e => e.Map)];        // stable: equal ones keep the catalogue's order

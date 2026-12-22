@@ -2,6 +2,9 @@ using System.Net;
 using Lantern.Core;
 using SkiaSharp;
 
+// the list of maps is shared by the whole program, and one test adds to it
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace Lantern.Tests;
 
 public sealed class CalloutTests : IDisposable
@@ -26,10 +29,11 @@ public sealed class CalloutTests : IDisposable
     [Fact]
     public void Page_is_read_strictly()
     {
-        var links = CalloutDownloader.Links(
+        var links = CalloutDownloader.Read(
             Img("coal-tower", "classic") + Img("coal-tower", "dark") + Img("coal-tower", "empty") + Img("rpd-east-wing", "dark") + Img("hens-full", "classic") +
             """<img src="https://evil.example/_astro/coal-tower-ii.a.webp" data-style="classic"><img src="/_astro/../coal-tower-ii.a.webp" data-style="classic">""");
-        Assert.Equal(["coal-tower classic", "coal-tower dark", "raccoon-city-police-station-east-wing dark"], links.Select(l => $"{l.Map.Id} {l.Style}"));
+        Assert.Equal(["coal-tower classic", "coal-tower dark", "rpd-east-wing dark", "hens-full classic"], links.Pictures.Select(l => $"{l.Slug} {l.Style}"));
+        Assert.Empty(links.Unknown);
     }
 
     private sealed class Site(Func<string, byte[]?> files) : HttpMessageHandler
@@ -46,12 +50,84 @@ public sealed class CalloutTests : IDisposable
         var http = new HttpClient(new GuardedHandler(new NetLog(), new Site(p =>
             p == "/callouts/" ? page : p.Contains("coal-tower") ? Picture(SKEncodedImageFormat.Webp) : p.Contains("the-game") ? "MZ not a picture at all"u8.ToArray() : null)));
         var library = Library;
-        var result = await new CalloutDownloader(http, library).RunAsync(null, default);
+        var result = await new CalloutDownloader(http, library).RunAsync(false, null, default);
         Assert.Equal(2, result.Saved);
         Assert.Equal(["Dead Sands (classic)", "The Game (classic)"], result.Failed.Order());
         Assert.Equal((1, 1), (library.Count("classic"), library.Count("dark")));
         Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], File.ReadAllBytes(library.Find(MapCatalog.ById("coal-tower")!, "dark")!.Path)[..4]);
-        Assert.Equal(3, Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).Length + 1);
+        Assert.Equal(["classic", "clocks.json", "dark"], Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).Select(f => f.EndsWith(".json") ? "clocks.json" : Path.GetFileName(Path.GetDirectoryName(f))).Order());
+    }
+
+    private static string Card(string slug, string name, string hash = "B6Izm6ck_ZsA0VD") =>
+        $"""<li><a href="/x" class="map-card"><span class="map-thumb">{Img(slug, "classic")}{Img(slug, "dark")}{Img(slug, "empty")}</span><span class="map-name" data-astro>{name}</span></a></li>""".Replace("B6Izm6ck_ZsA0VD", hash);
+
+    private const string Realm = """<h2 id="a-h" class="realm-name label" data-x><span class="tick" data-x></span>Foggy Harbour&#39;s End<span class="realm-count mono">1</span></h2>""";
+
+    [Fact]
+    public async Task A_new_map_is_learned_and_only_what_changed_is_loaded_again()
+    {
+        var asked = new List<string>();
+        var page = Realm + Card("coal-tower", "Coal Tower");
+        var http = new HttpClient(new GuardedHandler(new NetLog(), new Site(p =>
+        {
+            if (p == "/callouts/") return System.Text.Encoding.UTF8.GetBytes(page);
+            lock (asked) asked.Add(p);
+            return Picture(SKEncodedImageFormat.Webp);
+        })));
+        var library = Library;
+        Task<DownloadResult> Look(bool all = false) => new CalloutDownloader(http, library).RunAsync(all, null, default);
+        try
+        {
+            Assert.Equal(2, (await Look()).Saved);
+            Assert.Equal(0, (await Look()).Saved);
+
+            page += Card("the-lighthouse", "The Lighthouse &amp; Pier") + Card("coal-tower-iii", "Coal Tower III");
+            var result = await Look();
+            Assert.Equal((4, 0), (result.Saved, result.Failed.Count));
+            Assert.Equal(["The Lighthouse & Pier", "Coal Tower III"], result.NewMaps.Select(m => m.Name));
+            var map = MapSearch.Find("lighth")[0];
+            Assert.Equal(("the-lighthouse-pier", "Foggy Harbour's End"), (map.Id, map.Realm));
+            Assert.NotNull(library.Find(map, "dark"));
+            Assert.Equal(map, MapMatcher.Find(["THE LIGHTHOUSE & PIER", "FOGGY HARBOUR'S END"])!.Map);          // read from the screen, too
+            Assert.Equal("coal-tower-iii", MapMatcher.Find(["COAL TOWER III", "FOGGY HARBOUR'S END"])!.Map.Id);
+
+            asked.Clear();
+            page = page.Replace("/_astro/coal-tower.B6", "/_astro/coal-tower.C7");                             // redrawn
+            Assert.Equal(2, (await Look()).Saved);
+            Assert.All(asked, a => Assert.Contains("coal-tower.C7", a));
+            Assert.Equal(6, (await Look(all: true)).Saved);
+
+            MapCatalog.Learn([]);                                                                              // next start of the program
+            Assert.Null(MapCatalog.ById(map.Id));
+            MapCatalog.Learn(new CalloutLibrary(library.Folder, PictureConverter.ToPng).Index.Maps);
+            Assert.Equal(map.Name, MapCatalog.ById(map.Id)!.Name);
+            Assert.Empty((await Look()).NewMaps);
+        }
+        finally { MapCatalog.Learn([]); }
+    }
+
+    [Fact]
+    public async Task Pictures_that_are_here_already_are_kept()
+    {
+        var library = Library;
+        library.Save("dark", MapCatalog.ById("coal-tower")!, Picture(SKEncodedImageFormat.Png, 61, 80));       // from version 0.10, or imported
+        var http = new HttpClient(new GuardedHandler(new NetLog(), new Site(p => p == "/callouts/" ? System.Text.Encoding.UTF8.GetBytes(Realm + Card("coal-tower", "Coal Tower")) : Picture(SKEncodedImageFormat.Webp))));
+        Assert.Equal(1, (await new CalloutDownloader(http, library).RunAsync(false, null, default)).Saved);
+    }
+
+    [Fact]
+    public void Odd_names_are_not_learned()
+    {
+        var before = MapCatalog.All.Count;
+        try
+        {
+            Assert.Empty(MapCatalog.Learn([null!, new(null!, null!), new("..", "Realm"), new("con", "Realm"), new("<>", "Realm"), new("Coal Tower", "Realm"), new("Gideon", "Realm"), new("Real Name", "")]));
+            Assert.Equal(before, MapCatalog.All.Count);
+            var learned = Assert.Single(MapCatalog.Learn([new("../../Evil\\Name<b>" + new string('x', 200), "Some Realm"), new("..EvilNameb", "x")]));
+            Assert.Matches("^[a-z0-9-]{4,50}$", learned.Id);
+            Assert.InRange(MapCatalog.Learn(Enumerable.Range(0, 500).Select(i => new LearnedMap($"Place number {i * 7919}", "Some Realm"))).Count, 1, 60);
+        }
+        finally { MapCatalog.Learn([]); }
     }
 
     [Fact]
@@ -93,7 +169,7 @@ public sealed class CalloutTests : IDisposable
     {
         if (Environment.GetEnvironmentVariable("LANTERN_LIVE") != "1") return;
         var library = Library;
-        var result = await new CalloutDownloader(GuardedHandler.CreateClient(new NetLog()), library).RunAsync(null, default);
+        var result = await new CalloutDownloader(GuardedHandler.CreateClient(new NetLog()), library).RunAsync(false, null, default);
         Assert.Empty(result.Failed);
         var missing = MapCatalog.All.SelectMany(m => CalloutLibrary.Styles.Where(s => library.Find(m, s) is not { Exact: true } c || c.Style != s).Select(s => $"{m.Id} {s}"));
         Assert.Equal(["lampkin-lane classic", "lampkin-lane dark"], missing);       // not on the site (December 2026)

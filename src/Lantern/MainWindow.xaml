@@ -19,6 +19,7 @@
           <ListBoxItem Content="Maps" Padding="12,9"/>
           <ListBoxItem Content="Lobby" Padding="12,9"/>
           <ListBoxItem Content="Chat" Padding="12,9"/>
+          <ListBoxItem Content="Settings" Padding="12,9"/>
           <ListBoxItem Content="Safety" Padding="12,9"/>
           <ListBoxItem Content="Updates" Padding="12,9"/>
         </ListBox>
@@ -77,6 +78,7 @@
           <TextBlock x:Name="MapCount" Style="{StaticResource Body}" Margin="0,0,0,12"/>
           <WrapPanel Margin="0,0,0,10">
             <Button x:Name="DownloadButton" Style="{StaticResource Main}" Content="Download all clocks" Click="DownloadClicked" Margin="0,0,8,8"/>
+            <Button x:Name="AgainButton" Content="Load all again" Click="AgainClicked" Margin="0,0,8,8"/>
             <Button Content="Import from a folder" Click="ImportClicked" Margin="0,0,8,8"/>
             <Button Content="Hide map" Click="HideMapClicked" Margin="0,0,8,8"/>
           </WrapPanel>
@@ -187,6 +189,48 @@
         </StackPanel>
       </ScrollViewer>
 
+      <!-- Settings -->
+      <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel>
+          <TextBlock Text="Settings" Style="{StaticResource H1}" Margin="0,0,0,14"/>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Starting and closing" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+              <CheckBox x:Name="AutostartBox" Content="Start Lantern when Windows starts" Click="StartClicked"/>
+              <CheckBox x:Name="StartHiddenBox" Content="Start hidden, as an icon next to the clock" Click="StartClicked" Margin="28,0,0,0"/>
+              <CheckBox x:Name="TrayBox" Content="Keep running next to the clock when I close the window" Click="SettingClicked"/>
+              <TextBlock x:Name="StartNote" Style="{StaticResource Body}" FontSize="13" Margin="0,6,0,0" Text="Click the icon to open Lantern again, right-click it to quit. Windows may put it behind the small arrow."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="New maps" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+              <CheckBox x:Name="MapsBox" Content="Look for new and redrawn clocks once a day" Click="SettingClicked"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Folders" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+              <TextBlock Text="Settings" Style="{StaticResource Label}"/>
+              <TextBlock x:Name="SettingsFolderText" Style="{StaticResource Body}" Margin="0,2,0,8"/>
+              <WrapPanel Margin="0,0,0,14">
+                <Button Content="Change" Tag="settings" Click="ChangeFolderClicked" Margin="0,0,8,8"/>
+                <Button Content="Open" Tag="settings" Click="FolderClicked" Margin="0,0,8,8"/>
+                <Button x:Name="SettingsBack" Content="Back to the usual folder" Tag="settings" Click="UsualFolderClicked" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <TextBlock Text="Pictures" Style="{StaticResource Label}"/>
+              <TextBlock x:Name="PicturesFolderText" Style="{StaticResource Body}" Margin="0,2,0,8"/>
+              <WrapPanel>
+                <Button Content="Change" Tag="pictures" Click="ChangeFolderClicked" Margin="0,0,8,8"/>
+                <Button Content="Open" Tag="pictures" Click="FolderClicked" Margin="0,0,8,8"/>
+                <Button x:Name="PicturesBack" Content="Back to the usual folder" Tag="pictures" Click="UsualFolderClicked" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <TextBlock x:Name="FolderNote" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
       <!-- Safety -->
       <ScrollViewer x:Name="SafetyPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
@@ -201,7 +245,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it never does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows.<LineBreak/>Ask for administrator rights, start with Windows, or run any program except its own update, and that only when you click.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows.<LineBreak/>Ask for administrator rights, start with Windows unless you switch that on, or run any program except its own update, and that only when you click.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
@@ -212,12 +256,6 @@
               <ItemsControl x:Name="NetList"><ItemsControl.ItemTemplate><DataTemplate>
                 <TextBlock Style="{StaticResource Body}" FontSize="13" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
             </StackPanel>
-          </Border>
-          <Border Style="{StaticResource CardBox}">
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <TextBlock x:Name="FolderText" Style="{StaticResource Body}" Margin="0,0,16,0" VerticalAlignment="Center"/>
-              <Button Grid.Column="1" Content="Open folder" Click="FolderClicked"/>
-            </Grid>
           </Border>
         </StackPanel>
       </ScrollViewer>

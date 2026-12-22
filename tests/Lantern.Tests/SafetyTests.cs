@@ -54,7 +54,16 @@ public partial class SafetyTests
     {
         foreach (var (name, text) in Sources())
             foreach (var word in Forbidden)
-                Assert.False(Comments().Replace(text, "").Contains(word, StringComparison.Ordinal), $"{name} contains {word}");
+                if (!(word == "Registry" && name == "Autostart.cs")) Assert.False(Comments().Replace(text, "").Contains(word, StringComparison.Ordinal), $"{name} contains {word}");
+    }
+
+    /// <summary>The one use of the registry: the start-with-Windows entry of this user, written only from the settings page.</summary>
+    [Fact]
+    public void The_registry_is_only_used_to_start_with_Windows()
+    {
+        var text = Comments().Replace(Sources().Single(s => s.Name == "Autostart.cs").Text, "");
+        Assert.Equal(["Registry.CurrentUser.CreateSubKey(Key)", "Registry.CurrentUser.OpenSubKey(Key)"], Regex.Matches(text, @"Registry\.[\w.]+\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
+        Assert.Equal(["MainWindow.xaml.cs", "SelfTest.cs"], Sources().Where(s => s.Text.Contains("Autostart.Write(", StringComparison.Ordinal)).Select(s => s.Name).Order(StringComparer.Ordinal));
     }
 
     /// <summary>The same on the finished program (its path in LANTERN_PROGRAM; the build sets it).</summary>

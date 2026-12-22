@@ -2,7 +2,7 @@
 
 A small Windows helper for Dead by Daylight. It does three things:
 
-- **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the menu. All 58 maps from [hens333.com/callouts](https://hens333.com/callouts/), each in classic and dark.
+- **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the menu. All maps from [hens333.com/callouts](https://hens333.com/callouts/) (58 in December 2026), each in classic and dark. New maps are picked up from there once a day, or with **Check for new maps**.
 - **Lobby.** Up to 4 friends see the same map. One person creates the lobby and sends the invite code; whoever finds or clicks the map first sets it for everyone.
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
 
@@ -26,7 +26,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 
 ## Is it safe?
 
-**For your PC.** Lantern installs for your user only, and doesn't start with Windows. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
+**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
 
 **For your account.** Lantern never opens the game's process, reads its memory, changes its files, or reads or sends any input. It copies parts of the visible screen, like a screenshot, and draws its own window. The tests check this on the source and on the finished program, and no release is made if they fail.
 
@@ -36,6 +36,10 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 - You can switch off automatic map reading and pick maps by hand. If chat translation is off too, the screen is never read.
 
 **What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic when it changes. On Gemini's free plan Google may use what you send to improve its products.
+
+## Settings
+
+On the **Settings** page you can let Lantern start with Windows (also hidden), keep it running as an icon next to the clock when you close the window, and choose the folders for the settings and the pictures.
 
 ## Updates
 

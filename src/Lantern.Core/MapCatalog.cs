@@ -7,12 +7,47 @@ public sealed record MapInfo(string Id, string Name, string Realm, int Variant, 
     public override string ToString() => Name;
 }
 
-/// <summary>The maps of the game, with the names the English client shows at the start of a trial.</summary>
+/// <summary>
+/// The maps of the game, with the names the English client shows at the start of a trial, and behind them the ones
+/// learned from the callouts page since this version was made.
+/// </summary>
 public static class MapCatalog
 {
     private static readonly string[] Numerals = ["", "I", "II", "III", "IV", "V"];
 
-    public static IReadOnlyList<MapInfo> All { get; } = Build();
+    private static readonly IReadOnlyList<MapInfo> BuiltIn = Build();
+    private static volatile IReadOnlyList<MapInfo> _all = BuiltIn;
+    private const int MostLearned = 60;
+
+    public static IReadOnlyList<MapInfo> All => _all;
+    public static IEnumerable<LearnedMap> Learned => _all.Skip(BuiltIn.Count).Select(m => new LearnedMap(m.Name, m.Realm));
+
+    /// <summary>
+    /// Replaces the learned maps. Ones that are built in by now, or whose name is unusable, are left out.
+    /// Returns those that were not known before.
+    /// </summary>
+    public static IReadOnlyList<MapInfo> Learn(IEnumerable<LearnedMap> maps)
+    {
+        var before = _all.Select(m => m.Id).ToHashSet();
+        var list = BuiltIn.ToList();
+        var ids = list.Select(m => m.Id).ToHashSet();
+        foreach (var l in maps)
+        {
+            string name = CleanName(l?.Name), realm = CleanName(l?.Realm);
+            var id = NameText.Slug(name);
+            if (id.Length < 4 || realm.Length < 3 || !ids.Add(id) || MapMatcher.FromLabel(name, BuiltIn) is not null) continue;
+            list.Add(new MapInfo(id, name, realm, NameText.Split(name).Variant, []));
+            if (list.Count >= BuiltIn.Count + MostLearned) break;
+        }
+        _all = list;
+        return [.. list.Where(m => !before.Contains(m.Id))];
+    }
+
+    internal static string CleanName(string? s)
+    {
+        var name = new string([.. (s ?? "").Where(c => char.IsLetterOrDigit(c) || c is ' ' or '\'' or '-' or '.' or '&' or '(' or ')' or ':')]).Trim();
+        return name.Length > 50 ? name[..50].Trim() : name;
+    }
 
     private static List<MapInfo> Build()
     {
@@ -84,4 +119,22 @@ public static class MapCatalog
     }
 
     public static MapInfo? ById(string? id) => id is null ? null : All.FirstOrDefault(m => m.Id == id);
+}
+
+/// <summary>Something worked out from the list of maps, and again when that list has changed.</summary>
+internal sealed class PerCatalog<T>(Func<IReadOnlyList<MapInfo>, T> make) where T : class
+{
+    private sealed record Made(IReadOnlyList<MapInfo> From, T Value);
+    private volatile Made? _made;
+
+    public T Value
+    {
+        get
+        {
+            var all = MapCatalog.All;
+            var made = _made;
+            if (made is null || !ReferenceEquals(made.From, all)) _made = made = new Made(all, make(all));
+            return made.Value;
+        }
+    }
 }

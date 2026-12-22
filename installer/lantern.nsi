@@ -57,7 +57,7 @@ Var Waited
         Sleep 500
         Goto again
       ${EndIf}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Please close Lantern first." /SD IDCANCEL IDRETRY again
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Please close Lantern first. It may be running as an icon next to the clock: right-click it, then Quit." /SD IDCANCEL IDRETRY again
       SetErrorLevel 2
       Quit
     ${EndIf}
@@ -119,6 +119,7 @@ Section "un.Lantern"
   RMDir /r "${FOLDER}"
   Delete "$SMPROGRAMS\Lantern.lnk"
   Delete "$DESKTOP\Lantern.lnk"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Lantern"
   DeleteRegKey HKCU "${UNINSTALL}"
 SectionEnd
 

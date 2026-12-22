@@ -55,7 +55,7 @@ internal static class SelfTest
         {
             main.Add(new ChatMessage("Yuki", "ハロー、よろしく", "Japanese", "hello, nice to meet you"));
             main.Add(new ChatMessage("Piotr", "dobra gra, dzięki", "Polish", "good game, thanks"));
-            string[] names = ["home", "maps", "lobby", "chat", "safety", "updates"];
+            string[] names = ["home", "maps", "lobby", "chat", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
@@ -117,7 +117,43 @@ internal static class SelfTest
         });
 
         game?.Close();
-        main.Close();
+        await Check("folders can be moved", async () =>
+        {
+            var engine = main.Engine;
+            string settings = Path.Combine(folder, "my settings"), pictures = Path.Combine(folder, "my pictures");
+            var before = engine.Library.Count("dark");
+            await main.UseFolder(settings, pictures: false);
+            await main.UseFolder(pictures, pictures: true);
+            Need(File.Exists(Path.Combine(settings, "settings.json")) && !File.Exists(Path.Combine(data, "settings.json")), "settings");
+            Need(before > 0 && engine.Library.Count("dark") == before && engine.Library.Folder == pictures && !Directory.Exists(Path.Combine(data, "callouts")), "pictures");
+            Need(new Places(data).PicturesFolder == pictures, "not remembered");
+            await main.UseFolder(engine.Places.DefaultPictures, pictures: true);
+            await main.UseFolder(data, pictures: false);
+            Need(File.Exists(Path.Combine(data, "settings.json")) && engine.Library.Count("dark") == before, "and back");
+            return "there and back";
+        });
+
+        await Check("start with Windows", () =>
+        {
+            const string name = "Lantern self-test";
+            Autostart.Write(true, true, name);
+            var on = Autostart.Read(name);
+            Autostart.Write(false, false, name);
+            Need(on == (true, true) && Autostart.Read(name) == (false, false), "entry");
+            return Task.FromResult("on and off");
+        });
+
+        await Check("closing keeps it running by the clock", async () =>
+        {
+            main.Engine.Settings.CloseToTray = true;
+            main.Close();
+            await Task.Delay(500);
+            Need(!main.IsVisible, "still visible");
+            main.Reveal();
+            Need(main.IsVisible, "does not come back");
+            return "hidden and back";
+        });
+        main.Quit();
         await Check("no errors in the background", () =>
         {
             var file = Path.Combine(data, "errors.txt");

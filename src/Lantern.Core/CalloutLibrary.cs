@@ -12,9 +12,12 @@ public sealed class CalloutLibrary(string folder, Func<byte[], byte[]?> toPng)
     private const int MaxBytes = 20 * 1024 * 1024;
 
     public string Folder { get; } = folder;
+    public ClockIndex Index { get; } = ClockIndex.Load(folder);
 
     private string? PathOf(string style, string id) =>
         Path.Combine(Folder, style, id + ".png") is var path && File.Exists(path) ? path : null;
+
+    public bool Has(string style, MapInfo map) => PathOf(style, map.Id) is not null;
 
     public int Count(string style) => MapCatalog.All.Count(m => PathOf(style, m.Id) is not null);
 
@@ -27,8 +30,8 @@ public sealed class CalloutLibrary(string folder, Func<byte[], byte[]?> toPng)
         if (map.Variant > 1)
         {
             var key = NameText.Split(map.Name).Key;
-            var first = MapCatalog.All.First(m => m.Variant == 1 && NameText.Split(m.Name).Key == key);
-            if (Find(first, style) is { } other) return other with { Map = map, Exact = false };
+            var first = MapCatalog.All.FirstOrDefault(m => m.Variant == 1 && NameText.Split(m.Name).Key == key);
+            if (first is not null && Find(first, style) is { } other) return other with { Map = map, Exact = false };
         }
         return null;
     }

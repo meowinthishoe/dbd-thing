@@ -16,7 +16,6 @@ internal sealed class Engine : IDisposable
     private static readonly TimeSpan ChatEvery = TimeSpan.FromMilliseconds(500);
 
     private readonly Dispatcher _ui;
-    private readonly string _settingsPath;
     private readonly CancellationTokenSource _stop = new();
     private readonly TextReader _reader = new();
     private readonly MapOverlay _mapOverlay = new();
@@ -36,11 +35,12 @@ internal sealed class Engine : IDisposable
 
     /// <summary>false the very first time Lantern is opened.</summary>
     public bool HadSettings { get; }
-    public Settings Settings { get; }
+    public Settings Settings { get; private set; }
     public NetLog Log { get; } = new();
-    public CalloutLibrary Library { get; }
+    public CalloutLibrary Library { get; private set; }
     public RequestBudget Budget { get; }
-    public string DataFolder { get; }
+    public Places Places { get; }
+    private string SettingsPath => Places.SettingsFile(Places.SettingsFolder);
     public bool CanRead => _reader.Available;
 
     // All raised on the window's thread
@@ -49,14 +49,14 @@ internal sealed class Engine : IDisposable
     public event Action<bool>? GameSeen;
     public event Action<ChatMessage>? Message;
 
-    public Engine(Dispatcher ui, string dataFolder)
+    public Engine(Dispatcher ui, string home)
     {
         _ui = ui;
-        DataFolder = dataFolder;
-        _settingsPath = Path.Combine(dataFolder, "settings.json");
-        HadSettings = File.Exists(_settingsPath);
-        Settings = Settings.Load(_settingsPath);
-        Library = new CalloutLibrary(Path.Combine(dataFolder, "callouts"), PictureConverter.ToPng);
+        Places = new Places(home);
+        HadSettings = File.Exists(SettingsPath);
+        Settings = Settings.Load(SettingsPath);
+        Library = new CalloutLibrary(Places.PicturesFolder, PictureConverter.ToPng);
+        MapCatalog.Learn(Library.Index.Maps);
         Budget = new RequestBudget(TimeSpan.FromSeconds(6.5), Settings.DailyLimit);     // about 9 a minute, inside the free limits
         Budget.Restore(Settings.UsedDay, Settings.UsedCount);
         _http = GuardedHandler.CreateClient(Log);
@@ -76,6 +76,35 @@ internal sealed class Engine : IDisposable
         });
     }
 
+    /// <summary>The settings live in another folder from now on: the ones in use, or the ones that are already there.</summary>
+    public void MoveSettings(string folder, bool useThoseThere)
+    {
+        var old = SettingsPath;
+        if (Places.Same(Places.SettingsFolder, folder)) return;
+        if (useThoseThere)
+        {
+            Settings = Settings.Load(Places.SettingsFile(folder));
+            Budget.PerDay = Settings.DailyLimit;
+            Budget.Restore(Settings.UsedDay, Settings.UsedCount);
+            ChatChanged();
+        }
+        else
+        {
+            try { Settings.Save(Places.SettingsFile(folder)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new PlaceException("The settings could not be saved there. Nothing was changed."); }
+        }
+        Places.UseForSettings(folder);
+        try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        RefreshMap();
+    }
+
+    public async Task MovePictures(string folder)
+    {
+        await Task.Run(() => Places.MovePictures(folder));
+        Library = new CalloutLibrary(Places.PicturesFolder, PictureConverter.ToPng);
+        RefreshMap();
+    }
+
     private bool _saveDue;
 
     /// <summary>For sliders and dragging: once a second instead of on every step.</summary>
@@ -86,7 +115,7 @@ internal sealed class Engine : IDisposable
         _saveDue = false;
         Budget.PerDay = Settings.DailyLimit;
         (Settings.UsedDay, Settings.UsedCount) = (Budget.Day, Budget.Used);
-        try { Settings.Save(_settingsPath); }
+        try { Settings.Save(SettingsPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
@@ -106,7 +135,7 @@ internal sealed class Engine : IDisposable
     private void Trace(Exception e)
     {
         if (_traced++ > 50) return;
-        try { File.AppendAllText(Path.Combine(DataFolder, "errors.txt"), $"{DateTime.Now:s} {e}\n\n"); }
+        try { File.AppendAllText(Path.Combine(Places.Home, "errors.txt"), $"{DateTime.Now:s} {e}\n\n"); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
     }
 

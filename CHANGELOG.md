@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0 - 2026-12-22
+
+- New maps: "Check for new maps" fetches clocks that are new or were redrawn, without loading everything again. New maps also work in the search, the lobby and the automatic reading. Lantern looks once a day by itself; you can switch that off.
+- New Settings page.
+- Lantern can start with Windows, also hidden. Both are off until you switch them on.
+- Closing the window can keep Lantern running as an icon next to the clock.
+- You can choose the folders for the settings and the pictures. Your files move along.
+- Opening Lantern while it is running brings its window back.
+
 ## 0.10.0 - 2026-12-22
 
 - New: Lantern tells you when there is a new version. One click downloads, checks and installs it.

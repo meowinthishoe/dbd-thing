@@ -64,6 +64,7 @@ jobs:
           # the self-test's drawings stand in for the clocks, so that builds do not load them from the site every time
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lantern" | Out-Null
           Copy-Item -Recurse selftest/data/callouts "$env:LOCALAPPDATA\Lantern\callouts"
+          "{`"Checked`":`"$((Get-Date).ToUniversalTime().ToString('o'))`"}" | Set-Content "$env:LOCALAPPDATA\Lantern\callouts\clocks.json"
 
           # an update while Lantern is open: the setup waits for it to close and opens the new one
           $old = Start-Process "$app\Lantern.exe" -PassThru
@@ -81,6 +82,21 @@ jobs:
           $null = $new.CloseMainWindow()
           if (-not $new.WaitForExit(15000)) { throw 'Lantern did not close' }
           'update: ok'
+
+          # started hidden, as with Windows; opening it again shows the window of the running one
+          $hid = Start-Process "$app\Lantern.exe" -ArgumentList '--tray' -PassThru
+          Start-Sleep 8
+          $hid.Refresh()
+          if ($hid.HasExited -or $hid.MainWindowHandle -ne 0) { throw 'Lantern did not start hidden' }
+          $second = Start-Process "$app\Lantern.exe" -PassThru
+          if (-not $second.WaitForExit(20000)) { throw 'a second Lantern kept running' }
+          Start-Sleep 3
+          $hid.Refresh()
+          if ($hid.MainWindowHandle -eq 0) { throw 'the hidden window did not open' }
+          $null = $hid.CloseMainWindow()
+          if (-not $hid.WaitForExit(15000)) { throw 'Lantern did not close' }
+          if (Test-Path "$env:LOCALAPPDATA\Lantern\errors.txt") { Get-Content "$env:LOCALAPPDATA\Lantern\errors.txt"; throw 'errors while running' }
+          'hidden start: ok'
 
           Start-Process "$app\Uninstall.exe" -ArgumentList '/S' -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep 1 }

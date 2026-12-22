@@ -28,21 +28,23 @@ public partial class MainWindow : Window
     private readonly Engine _engine;
     private readonly ObservableCollection<MessageRow> _messages = [];
     private readonly ObservableCollection<string> _net = [];
-    private readonly bool _loading = true;
+    private bool _loading = true;
+    private readonly Tray _tray;
+    private bool _quitting;
     private CancellationTokenSource? _download;
 
-    public MainWindow(string dataFolder)
+    public MainWindow(string home)
     {
         InitializeComponent();
         Icon = Look.Icon;
-        _engine = new Engine(Dispatcher, dataFolder);
+        _engine = new Engine(Dispatcher, home);
+        _tray = new Tray(Reveal, _engine.ToggleMap, Quit);
         Messages.ItemsSource = _messages;
         NetList.ItemsSource = _net;
         LanguageBox.ItemsSource = Settings.Languages;
         PadHost.Child = _pad;
         _pad.Moved += PadMoved;
         VersionText.Text = "Version " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "");
-        FolderText.Text = "Settings and pictures: " + dataFolder;
         Fill();
         FillChangelog();
         _loading = false;
@@ -90,8 +92,47 @@ public partial class MainWindow : Window
         return 0;
     }
 
+    // ---------------------------------------------------------------- open, hidden, closed
+
+    /// <summary>Works without ever showing the window: the handle is enough for the shortcuts and the loops.</summary>
+    internal void StartHidden()
+    {
+        new WindowInteropHelper(this).EnsureHandle();
+        ShowTray();
+    }
+
+    internal void Reveal()
+    {
+        if (_quitting) return;
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        ShowTray();
+    }
+
+    internal void LetClose() => _quitting = true;
+
+    internal void Quit() { _quitting = true; Close(); }
+
+    private void ShowTray() => _tray.Visible = _engine.Settings.CloseToTray || !IsVisible && new WindowInteropHelper(this).Handle != 0;
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_quitting || !_engine.Settings.CloseToTray) { _quitting = true; return; }
+        e.Cancel = true;
+        Hide();
+        ShowTray();
+        if (_engine.Settings.TrayTold) return;
+        _engine.Settings.TrayTold = true;
+        _engine.Save();
+        _tray.Say("Still running here. Right-click the icon to quit.");
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        _hourly.Stop();
+        _tray.Dispose();
         var h = new WindowInteropHelper(this).Handle;
         Native.UnregisterHotKey(h, MapKey);
         Native.UnregisterHotKey(h, ChatKey);
@@ -108,7 +149,7 @@ public partial class MainWindow : Window
     internal void ShowPage(int page)
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
-        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, SafetyPage, UpdatesPage];
+        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, SettingsPage, SafetyPage, UpdatesPage];
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
         if (page == 1) ListMaps();
     }
@@ -140,6 +181,11 @@ public partial class MainWindow : Window
         Pick(StyleBox, s.MapStyle);
         NamesBox.IsChecked = s.MapNames;
         LookBoxUpdates.IsChecked = s.LookForUpdates;
+        TrayBox.IsChecked = s.CloseToTray;
+        MapsBox.IsChecked = s.LookForMaps;
+        ShowTray();
+        ShowStart();
+        ShowFolders();
         Pick(PlaceBox, PlaceTag());
         TurnSlider.Value = s.MapRotation;
         NameBox.Text = s.PlayerName;
@@ -187,6 +233,9 @@ public partial class MainWindow : Window
         s.HideInMenus = HideMenusBox.IsChecked == true;
         s.MapNames = NamesBox.IsChecked == true;
         s.LookForUpdates = LookBoxUpdates.IsChecked == true;
+        s.CloseToTray = TrayBox.IsChecked == true;
+        s.LookForMaps = MapsBox.IsChecked == true;
+        ShowTray();
         if (sender == ChatOnBox)
         {
             s.ChatOn = ChatOnBox.IsChecked == true;
@@ -346,7 +395,8 @@ public partial class MainWindow : Window
         MapCount.Text = classic + dark == 0
             ? _download is not null ? "Downloading the clocks from hens333.com. They stay on this PC." : "No clocks yet. Lantern downloads them when it starts, or press the button."
             : $"{classic} classic and {dark} dark pictures on this PC. Click a map to show it. Map images by Lethia and diesermerlin, from hens333.com/callouts.";
-        if (_download is null) DownloadButton.Content = classic + dark == 0 ? "Download all clocks" : "Download again";
+        if (_download is null) DownloadButton.Content = classic + dark == 0 ? "Download all clocks" : "Check for new maps";
+        AgainButton.Visibility = classic + dark == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // kept in memory, so that typing never waits for the disk
@@ -381,8 +431,7 @@ public partial class MainWindow : Window
     internal void OpenSearch()
     {
         ShowPage(1);
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        Reveal();
         Search.Focus();
         Search.SelectAll();
     }
@@ -394,7 +443,7 @@ public partial class MainWindow : Window
 
     private static Version Current => Assembly.GetExecutingAssembly().GetName().Version is { } v ? new Version(v.Major, v.Minor, v.Build) : new Version(0, 0, 0);
 
-    private string UpdateFolder => Path.Combine(_engine.DataFolder, "update");
+    private string UpdateFolder => Path.Combine(_engine.Places.Home, "update");
 
     /// <summary>What happens by itself after opening: missing clocks are fetched, the changes of a new version shown, an update looked for.</summary>
     internal async void AfterStart()
@@ -402,14 +451,27 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         if (s.SeenVersion != Current.ToString())
         {
-            if (_engine.HadSettings) ShowPage(5);               // updated: here is what changed
+            if (_engine.HadSettings) ShowPage(6);               // updated: here is what changed
             s.SeenVersion = Current.ToString();
             _engine.Save();
         }
         try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, recursive: true); }       // the setup of the last update
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
-        if (CalloutLibrary.Styles.Any(style => _engine.Library.Count(style) == 0)) await Download();
-        if (s.LookForUpdates) await Check(quiet: true);
+        await DailyLook();
+        _hourly.Tick += async (_, _) => await DailyLook();      // Lantern may run for days next to the clock
+        _hourly.Start();
+    }
+
+    private readonly System.Windows.Threading.DispatcherTimer _hourly = new() { Interval = TimeSpan.FromHours(1) };
+    private DateTime _updateLooked;
+
+    private async Task DailyLook()
+    {
+        if (_quitting) return;
+        var now = DateTime.UtcNow;
+        var none = CalloutLibrary.Styles.Any(style => _engine.Library.Count(style) == 0);
+        if (none || (_engine.Settings.LookForMaps && now - _engine.Library.Index.Checked > TimeSpan.FromHours(23))) await Download(everything: false, quiet: !none);
+        if (_engine.Settings.LookForUpdates && now - _updateLooked > TimeSpan.FromHours(23)) { _updateLooked = now; await Check(quiet: true); }
     }
 
     private void FillChangelog()
@@ -431,6 +493,7 @@ public partial class MainWindow : Window
             _update = await new Updater(http, Current).CheckAsync(CancellationToken.None);
             SideUpdate.Visibility = UpdateButton.Visibility = _update is null ? Visibility.Collapsed : Visibility.Visible;
             NewChanges.ItemsSource = _update?.Changes;
+            if (_update is not null && !IsVisible) _tray.Say($"Version {_update.Version} is available. Click to open Lantern.");
             SideUpdate.Content = "New version";
             UpdateButton.Content = $"Update to {_update?.Version}";
             UpdateState.Text = _update is null ? $"You have version {Current}, the newest one."
@@ -440,7 +503,7 @@ public partial class MainWindow : Window
         finally { CheckButton.IsEnabled = true; }
     }
 
-    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(5);
+    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(6);
 
     private async void UpdateClicked(object sender, RoutedEventArgs e)
     {
@@ -453,7 +516,7 @@ public partial class MainWindow : Window
             var setup = await new Updater(http, Current).DownloadAsync(update, UpdateFolder, new Progress<int>(p => UpdateButton.Content = $"Downloading {p}%"), CancellationToken.None);
             // the setup waits until this window is gone, replaces the program and opens it again
             Process.Start(new ProcessStartInfo(setup, "/S /UPDATE") { UseShellExecute = false });
-            Close();
+            Quit();
         }
         catch (Exception x) when (x is UpdateException or System.ComponentModel.Win32Exception)
         {
@@ -558,32 +621,40 @@ public partial class MainWindow : Window
 
     private async void DownloadClicked(object sender, RoutedEventArgs e)
     {
-        if (_download is not null) _download.Cancel(); else await Download();
+        if (_download is not null) _download.Cancel(); else await Download(everything: false, quiet: false);
     }
 
-    private async Task Download()
+    private async void AgainClicked(object sender, RoutedEventArgs e) => await Download(everything: true, quiet: false);
+
+    /// <param name="quiet">The daily look: only speaks up when there is something new.</param>
+    private async Task Download(bool everything, bool quiet)
     {
         if (_download is not null) return;
-        _download = new CancellationTokenSource();
+        using var download = _download = new CancellationTokenSource();
+        AgainButton.IsEnabled = false;
+        DownloadButton.Content = "Cancel";
+        if (!quiet) MapCount.Text = "Looking at hens333.com…";
+        string? say = null;
         try
         {
-            var progress = new Progress<(int Done, int Total)>(p => DownloadButton.Content = $"Cancel ({p.Done} of {p.Total})");
-            DownloadButton.Content = "Cancel";
-            MapCount.Text = "Downloading the clocks from hens333.com. They stay on this PC.";
-            var result = await new CalloutDownloader(_engine.Http, _engine.Library).RunAsync(progress, _download.Token);
-            _download = null;
-            ListMaps();
-            if (result.Failed.Count > 0) MapCount.Text = $"{result.Saved} pictures saved. Not loaded: {string.Join(", ", result.Failed.Take(6))}.";
-            else if (result.Saved > 0) _engine.RefreshMap();
+            var progress = new Progress<(int Done, int Total)>(p => { if (_download == download) DownloadButton.Content = $"Cancel ({p.Done} of {p.Total})"; });
+            var result = await new CalloutDownloader(_engine.Http, _engine.Library).RunAsync(everything, progress, download.Token);
+            if (result.NewMaps.Count > 0) say = (result.NewMaps.Count == 1 ? "New map: " : "New maps: ") + string.Join(", ", result.NewMaps.Select(m => m.Name)) + ".";
+            else if (result.Saved > 0) say = result.Saved == 1 ? "1 picture is new." : $"{result.Saved} pictures are new.";
+            else if (!quiet) say = "Nothing new.";
+            if (result.Failed.Count > 0 && !quiet) say = $"{result.Saved} pictures saved. Not loaded: {string.Join(", ", result.Failed.Take(6))}.";
+            if (result.NewMaps.Count > 0 && !IsVisible) _tray.Say(say!);
+            if (result.Saved > 0) _engine.RefreshMap();
         }
-        catch (OperationCanceledException) { _download = null; ListMaps(); }
+        catch (OperationCanceledException) { }
         catch (Exception x) when (x is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException)
         {
-            _download = null;
-            ListMaps();
-            MapCount.Text = "The download did not work: " + x.Message;
+            if (!quiet) say = "The download did not work: " + x.Message;
         }
-        finally { _download = null; }
+        _download = null;
+        AgainButton.IsEnabled = true;
+        ListMaps();
+        if (say is not null) MapCount.Text = say + " " + MapCount.Text;
     }
 
     private void ImportClicked(object sender, RoutedEventArgs e)
@@ -600,9 +671,84 @@ public partial class MainWindow : Window
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { MapCount.Text = "That folder cannot be read."; }
     }
 
+    // ---------------------------------------------------------------- settings page
+
+    private void ShowStart()
+    {
+        var (on, hidden) = Autostart.Read();
+        AutostartBox.IsChecked = on;
+        StartHiddenBox.IsChecked = hidden;
+        StartHiddenBox.IsEnabled = on;
+    }
+
+    private void StartClicked(object sender, RoutedEventArgs e)
+    {
+        try { Autostart.Write(AutostartBox.IsChecked == true, StartHiddenBox.IsChecked == true); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or System.Security.SecurityException) { StartNote.Text = "Windows did not allow that change."; }
+        ShowStart();
+    }
+
+    private void ShowFolders(string? note = null)
+    {
+        var p = _engine.Places;
+        SettingsFolderText.Text = p.SettingsFolder;
+        PicturesFolderText.Text = p.PicturesFolder;
+        SettingsBack.Visibility = Places.Same(p.SettingsFolder, p.Home) ? Visibility.Collapsed : Visibility.Visible;
+        PicturesBack.Visibility = Places.Same(p.PicturesFolder, p.DefaultPictures) ? Visibility.Collapsed : Visibility.Visible;
+        FolderNote.Text = note ?? (p.Missing.Count > 0
+            ? $"Cannot be reached right now: {string.Join(", ", p.Missing)}. The usual folder is used until Lantern is started with it available."
+            : "Your files move along. A folder with other files in it gets a Lantern folder inside. Uninstalling does not delete folders you chose yourself.");
+    }
+
+    private async void ChangeFolderClicked(object sender, RoutedEventArgs e)
+    {
+        var pictures = (string)((Button)sender).Tag == "pictures";
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = pictures ? "Folder for the pictures" : "Folder for the settings" };
+        if (dialog.ShowDialog(this) == true) await UseFolder(dialog.FolderName, pictures);
+    }
+
+    private async void UsualFolderClicked(object sender, RoutedEventArgs e)
+    {
+        var pictures = (string)((Button)sender).Tag == "pictures";
+        await UseFolder(pictures ? _engine.Places.DefaultPictures : _engine.Places.Home, pictures);
+    }
+
+    internal async Task UseFolder(string picked, bool pictures)
+    {
+        try
+        {
+            var folder = _engine.Places.Choose(picked, pictures, AppContext.BaseDirectory);
+            if (pictures)
+            {
+                if (_download is not null) throw new PlaceException("The clocks are still downloading. Try again when they are done.");
+                ShowFolders("Moving the pictures…");
+                SettingsPage.IsEnabled = MapsPage.IsEnabled = false;
+                try { await _engine.MovePictures(folder); }
+                finally { SettingsPage.IsEnabled = MapsPage.IsEnabled = true; }
+                ListMaps();
+            }
+            else
+            {
+                var use = false;
+                if (!Places.Same(folder, _engine.Places.SettingsFolder) && Places.HasSettings(folder))
+                {
+                    var answer = MessageBox.Show(this, "There are Lantern settings in that folder already. Use those?\n\nYes: use the ones there.\nNo: replace them with the current ones.", "Lantern", MessageBoxButton.YesNoCancel);
+                    if (answer is not (MessageBoxResult.Yes or MessageBoxResult.No)) return;
+                    use = answer == MessageBoxResult.Yes;
+                }
+                _engine.MoveSettings(folder, use);
+                if (use) { _loading = true; Fill(); _loading = false; ShowTexts(); }
+            }
+            ShowFolders("Done: " + folder);
+        }
+        catch (PlaceException x) { ShowFolders(x.Message); }
+    }
+
     private void FolderClicked(object sender, RoutedEventArgs e)
     {
-        Directory.CreateDirectory(_engine.DataFolder);
-        Process.Start(new ProcessStartInfo(_engine.DataFolder) { UseShellExecute = true });
+        var folder = (string)((Button)sender).Tag == "pictures" ? _engine.Places.PicturesFolder : _engine.Places.SettingsFolder;
+        try { Directory.CreateDirectory(folder); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { ShowFolders("That folder cannot be opened."); return; }
+        Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
     }
 }

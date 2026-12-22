@@ -13,21 +13,24 @@ public static class MapMatcher
 
     private sealed record Entry(MapInfo Map, string Key, string RealmKey);
 
-    private static readonly Entry[] Entries =
-        MapCatalog.All.Select(m => new Entry(m, NameText.Split(m.Name).Key, NameText.Key(m.Realm))).ToArray();
+    private static readonly PerCatalog<Entry[]> Current = new(Index);
+    private static Entry[] Entries => Current.Value;
+
+    private static Entry[] Index(IReadOnlyList<MapInfo> maps) => [.. maps.Select(m => new Entry(m, NameText.Split(m.Name).Key, NameText.Key(m.Realm)))];
 
     public static MapMatch? Find(IReadOnlyList<string> lines)
     {
         MapMatch? best = null;
+        var entries = Entries;
         var keys = lines.Select(NameText.Key).ToArray();
 
         void Try(string text, int first, int last)
         {
             var (key, variant) = NameText.Split(text);
             if (key.Length < 5) return;
-            foreach (var e in Entries)
+            foreach (var e in entries)
             {
-                if (e.Map.Variant != variant && HasVariant(e.Key, variant)) continue;
+                if (e.Map.Variant != variant && HasVariant(entries, e.Key, variant)) continue;
                 if (e.Map.Variant != variant && e.Map.Variant != 1) continue;
                 var score = NameText.Similarity(key, e.Key);
                 if (score < MinName) continue;
@@ -48,16 +51,20 @@ public static class MapMatcher
         return best;
     }
 
-    private static bool HasVariant(string key, int variant) => Entries.Any(e => e.Key == key && e.Map.Variant == variant);
+    private static bool HasVariant(Entry[] entries, string key, int variant) => entries.Any(e => e.Key == key && e.Map.Variant == variant);
 
     /// <summary>The map a picture's file name or caption stands for ("Rpd East Wing", "Preschool 4", "Coal Tower II").</summary>
-    public static MapInfo? FromLabel(string label)
+    public static MapInfo? FromLabel(string label) => FromLabel(label, Entries);
+
+    internal static MapInfo? FromLabel(string label, IReadOnlyList<MapInfo> among) => FromLabel(label, Index(among));
+
+    private static MapInfo? FromLabel(string label, Entry[] entries)
     {
         var (key, variant) = NameText.Split(label);
         if (key.Length < 4) return null;
         MapInfo? best = null;
         var bestScore = 0.85;
-        foreach (var e in Entries)
+        foreach (var e in entries)
         {
             if (e.Map.Variant != variant) continue;
             foreach (var k in e.Map.Aliases.Select(NameText.Key).Append(e.Key))

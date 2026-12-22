@@ -20,6 +20,12 @@ public sealed class Settings
     public string SeenVersion { get; set; } = "";              // whose changes were shown
     public bool LookForUpdates { get; set; } = true;           // only looks; installing always takes a click
 
+    public bool LookForMaps { get; set; } = true;              // once a day: new or redrawn clocks
+
+    // Window
+    public bool CloseToTray { get; set; }                      // closing keeps Lantern running as an icon by the clock
+    public bool TrayTold { get; set; }                         // said once where it went
+
     // Lobby
     public string PlayerName { get; set; } = "";
 
