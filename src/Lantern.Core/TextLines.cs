@@ -11,7 +11,7 @@ public static class TextLines
 {
     private const int MinShapes = 5;
 
-    private readonly record struct Shape(int Left, int Top, int Right, int Bottom, int Area)
+    internal readonly record struct Shape(int Left, int Top, int Right, int Bottom, int Area)
     {
         public int Height => Bottom - Top + 1;
         public int Width => Right - Left + 1;
@@ -80,7 +80,7 @@ public static class TextLines
         }
     }
 
-    private static List<Shape> Shapes(GrayImage p, int level)
+    internal static List<Shape> Shapes(GrayImage p, int level)
     {
         int w = p.Width, h = p.Height;
         var seen = new bool[p.Data.Length];

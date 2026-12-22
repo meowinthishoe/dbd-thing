@@ -169,7 +169,8 @@ public partial class MainWindow : Window
     internal void Add(ChatMessage m)
     {
         NoMessages.Visibility = Visibility.Collapsed;
-        _messages.Insert(0, new MessageRow(m.Player, m.Foreign ? m.Translation : m.Original,
+        if (m.IsName) _messages.Insert(0, new MessageRow(m.Original, m.Translation, $"{DateTime.Now:HH:mm}   {m.Language}, name of a player"));
+        else _messages.Insert(0, new MessageRow(m.Player, m.Foreign ? m.Translation : m.Original,
             m.Foreign ? $"{DateTime.Now:HH:mm}   {m.Language}: {m.Original}" : $"{DateTime.Now:HH:mm}"));
         while (_messages.Count > 200) _messages.RemoveAt(_messages.Count - 1);
     }

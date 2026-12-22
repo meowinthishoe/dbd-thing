@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.2 - 2026-12-22
+
+- Chat: the bar with "Enter text..." is recognised and left out, whatever the language of the game. What you type there no longer triggers a picture and is not sent.
+- Chat: names of players in another script, like 会吃鱼的猫, are now shown with what they mean, also when the player only joined.
+
 ## 0.13.1 - 2026-12-22
 
 - Chat: a new message no longer waits up to 5 minutes after pictures without any messages. It now waits 30 seconds at most.

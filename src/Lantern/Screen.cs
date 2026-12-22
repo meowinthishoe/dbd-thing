@@ -35,6 +35,9 @@ internal sealed record Shot(byte[] Bgra, int Width, int Height)
         }
     }
 
+    /// <summary>Only the first rows.</summary>
+    public Shot Top(int rows) => rows >= Height ? this : new Shot(Bgra[..(rows * Stride)], Width, rows);
+
     public System.Windows.Media.Imaging.BitmapSource ToImage()
     {
         var pixels = (byte[])Bgra.Clone();

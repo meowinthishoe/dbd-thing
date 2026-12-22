@@ -121,6 +121,7 @@ internal sealed class ChatOverlay : OverlayWindow
     {
         var text = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = size, Foreground = Brushes.White };
         text.Inlines.Add(new System.Windows.Documents.Run(m.Language + "  ") { Foreground = Look.Amber, FontSize = size * 0.8 });
+        if (m.IsName) text.Inlines.Add(new System.Windows.Documents.Run(m.Original + " = ") { Foreground = Brushes.LightGray });
         if (m.Player.Length > 0) text.Inlines.Add(new System.Windows.Documents.Run(m.Player + ": ") { Foreground = Brushes.LightGray });
         text.Inlines.Add(new System.Windows.Documents.Run(m.Translation) { FontWeight = FontWeights.SemiBold });
         _lines.Children.Add(new Border
@@ -215,7 +216,7 @@ internal sealed class AreaPicker : Window
             Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Children = { new TextBlock { Text = "Drag a box around the chat, a little wider than the longest line.", Foreground = Brushes.White, FontSize = 15, VerticalAlignment = VerticalAlignment.Center }, _save, cancel },
+                Children = { new TextBlock { Text = "Drag a box around the chat, a little wider than the longest line. The bar for typing is left out by itself.", Foreground = Brushes.White, FontSize = 15, VerticalAlignment = VerticalAlignment.Center }, _save, cancel },
             },
         };
         Content = new Grid { Children = { new Image { Source = shot.ToImage(), Stretch = Stretch.Fill }, _canvas, bar } };

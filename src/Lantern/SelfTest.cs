@@ -54,9 +54,10 @@ internal static class SelfTest
         await Check("pages", async () =>
         {
             main.Add(new ChatMessage("Yuki", "ハロー、よろしく", "Japanese", "hello, nice to meet you"));
+            main.Add(new ChatMessage("", "会吃鱼的猫", "Chinese", "cat that eats fish") { IsName = true });
             main.Add(new ChatMessage("Piotr", "dobra gra, dzięki", "Polish", "good game, thanks"));
             var sent = Shot.Take(new PixelRect(0, 0, 520, 200)) ?? throw new InvalidOperationException("no picture of the screen");
-            main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0));
+            main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0, 0));
             Need(main.PictureCard.IsVisible && main.PictureView.Source is not null, "last picture sent");
             string[] names = ["home", "maps", "lobby", "chat", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;

@@ -22,6 +22,7 @@ internal sealed class Engine : IDisposable
     private readonly ChatOverlay _chatOverlay = new();
     private MapWindow? _mapWindow;
     private readonly ChatWatch _watch = new();
+    private readonly InputBar _inputBar = new();
     private readonly ChatHistory _history = new();
     private readonly HttpClient _http;
 
@@ -392,6 +393,7 @@ internal sealed class Engine : IDisposable
         _keyProblem = _trouble = null;
         PictureSent?.Invoke(null, "");
         _watch.Reset();
+        _inputBar.Reset();
         _history.Clear();
         Budget.NewScreen();
     }
@@ -425,6 +427,7 @@ internal sealed class Engine : IDisposable
         var (shot, changed) = await Task.Run(() =>
         {
             var s = Shot.Take(area);
+            s = s?.Top(_inputBar.ChatRows(s.Bgra, s.Width, s.Height, s.Stride));       // what the player types is neither looked at nor sent
             return (s, s is not null && _watch.Look(GrayImage.FromBgraMin(s.Bgra, s.Width, s.Height, s.Stride)));
         });
         if (!Settings.ChatOn || Settings.ChatArea != marked) return;        // switched off or marked anew while the picture was taken
@@ -459,7 +462,7 @@ internal sealed class Engine : IDisposable
             if (round != _round) return;                        // the same text is sent again for the new settings
             _trouble = null;
             _found = seen.Count;
-            PictureSent?.Invoke(shot, ChatNotes.Picture(service, seen.Count));
+            PictureSent?.Invoke(shot, ChatNotes.Picture(service, seen.Count(m => !m.IsName), seen.Count(m => m.IsName)));
             var fresh = _history.Add(seen);
             Budget.Answered(DateTime.Now, fresh.Count > 0);
             foreach (var m in fresh)

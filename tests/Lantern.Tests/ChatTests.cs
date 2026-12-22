@@ -199,13 +199,116 @@ public class ChatTests
     [Fact]
     public void The_home_page_says_when_nothing_was_found()
     {
-        Assert.Contains("Gemini found no messages", ChatNotes.Picture("Gemini", 0));
-        Assert.Equal("Claude found 1 message in it.", ChatNotes.Picture("Claude", 1));
+        Assert.Contains("Gemini found no messages", ChatNotes.Picture("Gemini", 0, 0));
+        Assert.Equal("Claude found 1 message in it.", ChatNotes.Picture("Claude", 1, 2));
         Assert.Equal("Reading the chat. 1 picture sent today.", ChatNotes.Reading(true, null, null, 1));
         Assert.Equal("Reading the chat. 2 pictures sent today.", ChatNotes.Reading(true, 3, TimeSpan.Zero, 2));
         Assert.StartsWith("Reading the chat, but there were no messages", ChatNotes.Reading(true, 0, null, 2));
         Assert.Contains("goes out in 13 s.", ChatNotes.Reading(true, 0, TimeSpan.FromSeconds(12.2), 2));
         Assert.StartsWith("No chat text", ChatNotes.Reading(false, 0, null, 2));
+    }
+
+    [Fact]
+    public void Names_in_another_script_are_translated_once()
+    {
+        const string answer = """{"messages":[{"player":"会吃鱼的猫","original":"gg","language":"English","foreign":false,"translation":""}],"names":[{"name":"会吃鱼的猫","language":"Chinese","translation":"cat that eats fish"},{"name":"MiNzDRaV","language":"Russian","translation":"health ministry"},{"name":"猫","language":"Chinese","translation":""}]}""";
+        var seen = ChatPrompt.Parse(answer);
+        Assert.Equal(2, seen.Count);
+        Assert.True(seen[0].IsName);
+        Assert.Equal(("会吃鱼的猫", "cat that eats fish", "Chinese"), (seen[0].Original, seen[0].Translation, seen[0].Language));
+        Assert.False(seen[1].IsName);
+
+        var h = new ChatHistory();
+        Assert.Equal(2, h.Add(seen).Count);
+        Assert.Empty(h.Add(seen));
+        h.Clear();
+        Assert.Equal(2, h.Add(seen).Count);
+        Assert.Throws<TranslateException>(() => ChatPrompt.Parse("""{"messages":[],"names":[3]}"""));
+        Assert.Equal("Gemini found no messages in it, only the name of a player.", ChatNotes.Picture("Gemini", 0, 1));
+    }
+
+    // --- the bar for typing, on drawn pictures ------------------------------------------------------
+
+    private const int BarWidth = 360, BarHeight = 270, BarTop = 222;
+
+    /// <summary>The chat panel of the game: scenery, a dark sheet over it, and a darker strip with a speech bubble.</summary>
+    private static byte[] Panel(float scale, int light, string? typed, bool bubble, params string[] lines)
+    {
+        int w = (int)(BarWidth * scale), h = (int)(BarHeight * scale);
+        using var b = new SKBitmap(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using var c = new SKCanvas(b);
+        c.Scale(scale);
+        c.Clear(new SKColor((byte)light, (byte)(light * 1.05), (byte)(light * 1.2)));
+        var random = new Random(9);
+        using var paint = new SKPaint { IsAntialias = true };
+        for (var i = 0; i < 70; i++)
+        {
+            var v = (byte)Math.Min(255, light * (0.6 + random.NextDouble()));
+            paint.Color = new SKColor(v, v, v, 150);
+            paint.StrokeWidth = random.Next(1, 5);
+            float x = random.Next(BarWidth), y = random.Next(BarHeight);
+            c.DrawLine(x, y, x + random.Next(-20, 20), y - random.Next(20, 90), paint);
+        }
+        paint.Color = new SKColor(0, 0, 0, 100);
+        c.DrawRect(0, 0, BarWidth, BarHeight, paint);
+        using var font = new SKFont(Letters, 15);
+        if (typed is not null)
+        {
+            paint.Color = new SKColor(0, 0, 0, 110);
+            c.DrawRect(6, BarTop, BarWidth - 12, 41, paint);
+            paint.Color = new SKColor(150, 150, 150);
+            c.DrawText(typed, 58, BarTop + 27, SKTextAlign.Left, font, paint);
+            if (bubble)
+            {
+                (paint.Style, paint.StrokeWidth) = (SKPaintStyle.Stroke, 2.5f);
+                c.DrawOval(34, BarTop + 20, 13, 9, paint);
+                c.DrawLine(25, BarTop + 27, 23, BarTop + 32, paint);
+                paint.Style = SKPaintStyle.Fill;
+            }
+        }
+        paint.Color = new SKColor(215, 215, 215);
+        for (var i = 0; i < lines.Length; i++) c.DrawText(lines[i], 14, BarTop - 10 - (lines.Length - 1 - i) * 22, SKTextAlign.Left, font, paint);
+        c.Flush();
+        return b.GetPixelSpan().ToArray();
+    }
+
+    private static int Rows(InputBar bar, byte[] picture, float scale = 1) =>
+        bar.ChatRows(picture, (int)(BarWidth * scale), (int)(BarHeight * scale), (int)(BarWidth * scale) * 4);
+
+    [Theory]
+    [InlineData(1, 90, "Enter text...")]
+    [InlineData(1, 35, "Enter text...")]
+    [InlineData(1, 170, "Введите текст...")]
+    [InlineData(1, 90, "")]
+    [InlineData(0.7f, 90, "Enter text...")]
+    [InlineData(1.4f, 90, "Enter text...")]
+    [InlineData(2, 90, "Enter text...")]
+    public void The_bar_for_typing_is_left_out(float scale, int light, string typed)
+    {
+        foreach (var lines in new[] { Array.Empty<string>(), ["Ana: hello everyone", "Bo: OOO good game"] })
+            Assert.InRange(Rows(new InputBar(), Panel(scale, light, typed, true, lines), scale) / scale, BarTop - 6, BarTop + 2);
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(90)]
+    [InlineData(170)]
+    public void Without_a_bar_nothing_is_cut_off(int light)
+    {
+        Assert.Equal(BarHeight, Rows(new InputBar(), Panel(1, light, null, false)));
+        Assert.Equal(BarHeight, Rows(new InputBar(), Panel(1, light, null, false, "Ana: hello everyone", "(O) OOO: 0000 @@", "Bo: OOO good game")));
+    }
+
+    [Fact]
+    public void The_bar_stays_known_while_typing_and_is_forgotten_when_it_goes()
+    {
+        var bar = new InputBar();
+        var top = Rows(bar, Panel(1, 90, "Enter text...", true));
+        for (var i = 0; i < 20; i++) Assert.Equal(top, Rows(bar, Panel(1, 90, "hello this is what I type", false)));
+        var gone = Panel(1, 90, null, false);
+        Assert.Equal(top, Rows(bar, gone));                                   // not at once
+        for (var i = 0; i < 10; i++) Rows(bar, gone);
+        Assert.Equal(BarHeight, Rows(bar, gone));
     }
 
     // --- new lines of text, on drawn pictures -------------------------------------------------------

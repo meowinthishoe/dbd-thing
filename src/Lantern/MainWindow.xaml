@@ -163,7 +163,7 @@
       <ScrollViewer x:Name="ChatPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
           <TextBlock Text="Chat" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="A picture of only the area you mark goes to the service you pick, and only when a new line of text shows up there. Never during a match or in the main menu. It can show other players' names and messages."/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="A picture of only the area you mark goes to the service you pick, and only when a new line of text shows up there. Never during a match or in the main menu, and without the bar you type in. It can show other players' names and messages."/>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="1. Service and key" Style="{StaticResource H2}" Margin="0,0,0,12"/>
