@@ -12,6 +12,7 @@
         <StackPanel DockPanel.Dock="Bottom" Margin="8,0,0,0">
           <StackPanel Orientation="Horizontal"><Ellipse x:Name="GameDot" Width="9" Height="9" Fill="{StaticResource Quiet}" Margin="0,1,8,0"/><TextBlock x:Name="GameText" Text="Game not running" FontSize="13" Foreground="{StaticResource Quiet}"/></StackPanel>
           <TextBlock x:Name="VersionText" FontSize="12" Foreground="{StaticResource Quiet}" Margin="0,8,0,0"/>
+          <Button x:Name="SideUpdate" Style="{StaticResource Main}" Click="ShowUpdateClicked" Margin="0,10,0,0" Visibility="Collapsed"/>
         </StackPanel>
         <ListBox x:Name="Nav" Background="Transparent" BorderThickness="0" FontSize="15" SelectionChanged="NavChanged">
           <ListBoxItem Content="Home" Padding="12,9"/>
@@ -19,6 +20,7 @@
           <ListBoxItem Content="Lobby" Padding="12,9"/>
           <ListBoxItem Content="Chat" Padding="12,9"/>
           <ListBoxItem Content="Safety" Padding="12,9"/>
+          <ListBoxItem Content="Updates" Padding="12,9"/>
         </ListBox>
       </DockPanel>
     </Border>
@@ -199,13 +201,13 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it never does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows.<LineBreak/>Ask for administrator rights, start with Windows, or download and run programs.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows.<LineBreak/>Ask for administrator rights, start with Windows, or run any program except its own update, and that only when you click.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Every connection since start" Style="{StaticResource H2}"/>
-              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only four addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com and, while you are in a lobby, ntfy.sh."/>
+              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, and for updates api.github.com and release-assets.githubusercontent.com."/>
               <TextBlock x:Name="NoNet" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Text="None so far."/>
               <ItemsControl x:Name="NetList"><ItemsControl.ItemTemplate><DataTemplate>
                 <TextBlock Style="{StaticResource Body}" FontSize="13" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
@@ -217,6 +219,34 @@
               <Button Grid.Column="1" Content="Open folder" Click="FolderClicked"/>
             </Grid>
           </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Updates -->
+      <ScrollViewer x:Name="UpdatesPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel>
+          <TextBlock Text="Updates" Style="{StaticResource H1}" Margin="0,0,0,14"/>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock x:Name="UpdateState" Style="{StaticResource Body}" Foreground="{StaticResource Ink}"/>
+              <ItemsControl x:Name="NewChanges" Margin="0,8,0,0"><ItemsControl.ItemTemplate><DataTemplate>
+                <TextBlock Style="{StaticResource Body}" Margin="0,2" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <WrapPanel Margin="0,12,0,0">
+                <Button x:Name="UpdateButton" Style="{StaticResource Main}" Click="UpdateClicked" Margin="0,0,8,8" Visibility="Collapsed"/>
+                <Button x:Name="CheckButton" Content="Check now" Click="CheckUpdateClicked" Margin="0,0,8,8"/>
+                <Button Content="Release page" Click="ReleasePageClicked" Margin="0,0,20,8"/>
+                <CheckBox x:Name="LookBoxUpdates" Content="Check when Lantern starts" Click="SettingClicked" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0" Text="Nothing is installed without your click. The download is compared with the fingerprint GitHub states for it and only started when it matches."/>
+            </StackPanel>
+          </Border>
+          <TextBlock Text="Changelog" Style="{StaticResource H2}" Margin="0,10,0,10"/>
+          <ItemsControl x:Name="ChangeList"><ItemsControl.ItemTemplate><DataTemplate>
+            <StackPanel Margin="0,0,0,18">
+              <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,0,4"><Run Text="{Binding Version, Mode=OneWay}"/><Run Text="{Binding Date, Mode=OneWay, StringFormat='   {0}'}" FontWeight="Normal" Foreground="{StaticResource Quiet}"/></TextBlock>
+              <ItemsControl ItemsSource="{Binding Changes}"><ItemsControl.ItemTemplate><DataTemplate>
+                <TextBlock Style="{StaticResource Body}" Margin="0,2" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            </StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         </StackPanel>
       </ScrollViewer>
     </Grid>

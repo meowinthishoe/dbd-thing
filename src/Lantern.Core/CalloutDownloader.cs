@@ -5,7 +5,7 @@ namespace Lantern.Core;
 public sealed record DownloadResult(int Saved, IReadOnlyList<string> Failed);
 
 /// <summary>
-/// Fetches the clock pictures (classic and dark) from https://hens333.com/callouts/ when the user clicks the button.
+/// Fetches the clock pictures (classic and dark) from https://hens333.com/callouts/ when Lantern opens without them, or with the button.
 /// The pictures belong to their makers (Lethia and diesermerlin). They go straight from that site to this PC and are
 /// not part of this program or its repository.
 /// </summary>

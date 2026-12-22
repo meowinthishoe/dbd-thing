@@ -44,6 +44,7 @@ public partial class MainWindow : Window
         VersionText.Text = "Version " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "");
         FolderText.Text = "Settings and pictures: " + dataFolder;
         Fill();
+        FillChangelog();
         _loading = false;
         ShowTexts();
         Nav.SelectedIndex = 0;
@@ -107,7 +108,7 @@ public partial class MainWindow : Window
     internal void ShowPage(int page)
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
-        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, SafetyPage];
+        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, SafetyPage, UpdatesPage];
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
         if (page == 1) ListMaps();
     }
@@ -138,6 +139,7 @@ public partial class MainWindow : Window
         HideMenusBox.IsChecked = s.HideInMenus;
         Pick(StyleBox, s.MapStyle);
         NamesBox.IsChecked = s.MapNames;
+        LookBoxUpdates.IsChecked = s.LookForUpdates;
         Pick(PlaceBox, PlaceTag());
         TurnSlider.Value = s.MapRotation;
         NameBox.Text = s.PlayerName;
@@ -184,6 +186,7 @@ public partial class MainWindow : Window
         s.AutoMap = AutoMapBox.IsChecked == true;
         s.HideInMenus = HideMenusBox.IsChecked == true;
         s.MapNames = NamesBox.IsChecked == true;
+        s.LookForUpdates = LookBoxUpdates.IsChecked == true;
         if (sender == ChatOnBox)
         {
             s.ChatOn = ChatOnBox.IsChecked == true;
@@ -341,9 +344,9 @@ public partial class MainWindow : Window
         MapList.ItemsSource = MapSearch.Find(Search.Text).Select(m => new MapRow(m, Thumbnail(m, s.MapStyle))).ToList();
         int classic = _engine.Library.Count("classic"), dark = _engine.Library.Count("dark");
         MapCount.Text = classic + dark == 0
-            ? "No callout pictures yet. Download them once; they stay on this PC."
+            ? _download is not null ? "Downloading the clocks from hens333.com. They stay on this PC." : "No clocks yet. Lantern downloads them when it starts, or press the button."
             : $"{classic} classic and {dark} dark pictures on this PC. Click a map to show it. Map images by Lethia and diesermerlin, from hens333.com/callouts.";
-        DownloadButton.Content = classic + dark == 0 ? "Download all clocks" : "Download again";
+        if (_download is null) DownloadButton.Content = classic + dark == 0 ? "Download all clocks" : "Download again";
     }
 
     // kept in memory, so that typing never waits for the disk
@@ -383,6 +386,85 @@ public partial class MainWindow : Window
         Search.Focus();
         Search.SelectAll();
     }
+
+    // ---------------------------------------------------------------- updates
+
+    private Update? _update;
+    private bool _updating;
+
+    private static Version Current => Assembly.GetExecutingAssembly().GetName().Version is { } v ? new Version(v.Major, v.Minor, v.Build) : new Version(0, 0, 0);
+
+    private string UpdateFolder => Path.Combine(_engine.DataFolder, "update");
+
+    /// <summary>What happens by itself after opening: missing clocks are fetched, the changes of a new version shown, an update looked for.</summary>
+    internal async void AfterStart()
+    {
+        var s = _engine.Settings;
+        if (s.SeenVersion != Current.ToString())
+        {
+            if (_engine.HadSettings) ShowPage(5);               // updated: here is what changed
+            s.SeenVersion = Current.ToString();
+            _engine.Save();
+        }
+        try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, recursive: true); }       // the setup of the last update
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+        if (CalloutLibrary.Styles.Any(style => _engine.Library.Count(style) == 0)) await Download();
+        if (s.LookForUpdates) await Check(quiet: true);
+    }
+
+    private void FillChangelog()
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("CHANGELOG.md");
+        if (stream is not null) ChangeList.ItemsSource = Changelog.Read(new StreamReader(stream).ReadToEnd());
+        UpdateState.Text = $"You have version {Current}.";
+    }
+
+    private async void CheckUpdateClicked(object sender, RoutedEventArgs e) => await Check(quiet: false);
+
+    private async Task Check(bool quiet)
+    {
+        if (_updating) return;
+        CheckButton.IsEnabled = false;
+        try
+        {
+            using var http = GuardedHandler.CreateListener(_engine.Log);
+            _update = await new Updater(http, Current).CheckAsync(CancellationToken.None);
+            SideUpdate.Visibility = UpdateButton.Visibility = _update is null ? Visibility.Collapsed : Visibility.Visible;
+            NewChanges.ItemsSource = _update?.Changes;
+            SideUpdate.Content = "New version";
+            UpdateButton.Content = $"Update to {_update?.Version}";
+            UpdateState.Text = _update is null ? $"You have version {Current}, the newest one."
+                : $"Version {_update.Version} is available, you have {Current}. Lantern closes for a moment and opens again.";
+        }
+        catch (UpdateException x) { if (!quiet) UpdateState.Text = x.Message; }
+        finally { CheckButton.IsEnabled = true; }
+    }
+
+    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(5);
+
+    private async void UpdateClicked(object sender, RoutedEventArgs e)
+    {
+        if (_update is not { } update || _updating) return;
+        _updating = true;
+        UpdateButton.IsEnabled = CheckButton.IsEnabled = false;
+        try
+        {
+            using var http = GuardedHandler.CreateListener(_engine.Log);
+            var setup = await new Updater(http, Current).DownloadAsync(update, UpdateFolder, new Progress<int>(p => UpdateButton.Content = $"Downloading {p}%"), CancellationToken.None);
+            // the setup waits until this window is gone, replaces the program and opens it again
+            Process.Start(new ProcessStartInfo(setup, "/S /UPDATE") { UseShellExecute = false });
+            Close();
+        }
+        catch (Exception x) when (x is UpdateException or System.ComponentModel.Win32Exception)
+        {
+            UpdateState.Text = x is UpdateException ? x.Message : "Windows did not start the setup. Get it from the release page instead.";
+            UpdateButton.Content = "Try again";
+            UpdateButton.IsEnabled = CheckButton.IsEnabled = true;
+            _updating = false;
+        }
+    }
+
+    private void ReleasePageClicked(object sender, RoutedEventArgs e) => OpenInBrowser(Updater.Page);
 
     // ---------------------------------------------------------------- lobby page
 
@@ -476,20 +558,28 @@ public partial class MainWindow : Window
 
     private async void DownloadClicked(object sender, RoutedEventArgs e)
     {
-        if (_download is not null) { _download.Cancel(); return; }
+        if (_download is not null) _download.Cancel(); else await Download();
+    }
+
+    private async Task Download()
+    {
+        if (_download is not null) return;
         _download = new CancellationTokenSource();
         try
         {
             var progress = new Progress<(int Done, int Total)>(p => DownloadButton.Content = $"Cancel ({p.Done} of {p.Total})");
             DownloadButton.Content = "Cancel";
+            MapCount.Text = "Downloading the clocks from hens333.com. They stay on this PC.";
             var result = await new CalloutDownloader(_engine.Http, _engine.Library).RunAsync(progress, _download.Token);
+            _download = null;
             ListMaps();
             if (result.Failed.Count > 0) MapCount.Text = $"{result.Saved} pictures saved. Not loaded: {string.Join(", ", result.Failed.Take(6))}.";
             else if (result.Saved > 0) _engine.RefreshMap();
         }
-        catch (OperationCanceledException) { ListMaps(); }
+        catch (OperationCanceledException) { _download = null; ListMaps(); }
         catch (Exception x) when (x is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException)
         {
+            _download = null;
             ListMaps();
             MapCount.Text = "The download did not work: " + x.Message;
         }

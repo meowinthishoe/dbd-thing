@@ -55,7 +55,7 @@ internal static class SelfTest
         {
             main.Add(new ChatMessage("Yuki", "ハロー、よろしく", "Japanese", "hello, nice to meet you"));
             main.Add(new ChatMessage("Piotr", "dobra gra, dzięki", "Polish", "good game, thanks"));
-            string[] names = ["home", "maps", "lobby", "chat", "safety"];
+            string[] names = ["home", "maps", "lobby", "chat", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
@@ -63,6 +63,7 @@ internal static class SelfTest
                 await Task.Delay(500);
                 Save(main.Root, Path.Combine(folder, names[i] + ".png"));
             }
+            Need(main.ChangeList.Items.Count > 0, "changelog");
             main.Search.Text = "ranc";
             Need(main.MapList.Items.Count > 0 && ((MapRow)main.MapList.Items[0]).Map.Id == "rancid-abattoir", "search");
             main.Search.Clear();

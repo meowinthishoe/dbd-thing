@@ -7,7 +7,7 @@ Lantern's setup contains these, unchanged:
 
 The setup itself is made with **NSIS**, Copyright (C) 1999-2023 Contributors, zlib/libpng license.
 
-The callout pictures are by Lethia and diesermerlin and are not part of Lantern. They are downloaded from hens333.com when you press the button for them.
+The callout pictures are by Lethia and diesermerlin and are not part of Lantern. Lantern downloads them from hens333.com to your PC the first time it is opened.
 
 Lantern is not connected to Behaviour Interactive. Dead by Daylight is their trademark.
 

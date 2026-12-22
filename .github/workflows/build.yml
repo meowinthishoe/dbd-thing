@@ -60,6 +60,28 @@ jobs:
           Get-Content selftest/result.json -ErrorAction Continue
           if (-not $done) { $p.Kill(); throw 'self-test did not finish' }
           if ($p.ExitCode) { throw "self-test: $($p.ExitCode)" }
+
+          # the self-test's drawings stand in for the clocks, so that builds do not load them from the site every time
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lantern" | Out-Null
+          Copy-Item -Recurse selftest/data/callouts "$env:LOCALAPPDATA\Lantern\callouts"
+
+          # an update while Lantern is open: the setup waits for it to close and opens the new one
+          $old = Start-Process "$app\Lantern.exe" -PassThru
+          Start-Sleep 8
+          $p = Start-Process "dist/Lantern-Setup-$env:VERSION.exe" -ArgumentList '/S', '/UPDATE' -PassThru
+          $null = $p.Handle
+          Start-Sleep 4
+          if ($p.HasExited) { throw 'the update did not wait for Lantern to close' }
+          if (-not $old.CloseMainWindow()) { throw 'Lantern has no window to close' }
+          if (-not $p.WaitForExit(90000) -or $p.ExitCode) { throw "update: $($p.ExitCode)" }
+          Start-Sleep 8
+          $new = Get-Process Lantern -ErrorAction SilentlyContinue
+          if (@($new).Count -ne 1 -or $new.Id -eq $old.Id) { throw 'Lantern did not open again after the update' }
+          if (Test-Path "$env:LOCALAPPDATA\Lantern\errors.txt") { Get-Content "$env:LOCALAPPDATA\Lantern\errors.txt"; throw 'errors while running' }
+          $null = $new.CloseMainWindow()
+          if (-not $new.WaitForExit(15000)) { throw 'Lantern did not close' }
+          'update: ok'
+
           Start-Process "$app\Uninstall.exe" -ArgumentList '/S' -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep 1 }
           if (Test-Path $app) { throw 'files are left after uninstalling' }
@@ -94,8 +116,15 @@ jobs:
       - name: Publish
         if: steps.due.outputs.yes
         run: |
+          mv dist/whats-new.md .
           cat > notes.md <<EOF
-          Download **Lantern-Setup-$VERSION.exe** and run it. It installs for your Windows user only and needs no administrator rights.
+          ## What's new
+
+          $(cat whats-new.md)
+
+          ## Install
+
+          Already have Lantern 0.10 or newer? Use the Updates page in the app. Otherwise download **Lantern-Setup-$VERSION.exe** and run it. It installs for your Windows user only and needs no administrator rights.
 
           The program is not signed, so Windows may say "Windows protected your PC": choose More info, then Run anyway. To check the download first, compare it with the .sha256 file:
 

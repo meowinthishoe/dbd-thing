@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="../Lantern.Core/Lantern.Core.csproj" />
     <Resource Include="lantern.ico" />
+    <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="CHANGELOG.md" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Using Include="Lantern.Core" />

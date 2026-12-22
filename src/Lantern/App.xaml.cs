@@ -23,7 +23,9 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        MainWindow = new MainWindow(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lantern"));
-        MainWindow.Show();
+        var window = new MainWindow(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lantern"));
+        MainWindow = window;
+        window.Show();
+        window.AfterStart();
     }
 }

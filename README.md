@@ -15,7 +15,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 1. Get `Lantern-Setup-x.y.z.exe` from **Releases**. The source code is on the same page.
 2. Run it. It needs no administrator rights. It is not signed, so Windows may warn you: More info > Run anyway.
 3. Set the game to borderless or windowed, otherwise nothing can sit on top of it.
-4. On the **Maps** page, press **Download all clocks**. This is needed once.
+4. Open Lantern. It downloads all clocks by itself the first time.
 5. For translation, make a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), paste it on the **Chat** page, then press **Mark chat area** while the chat is visible.
 
 | Shortcut | Does |
@@ -26,7 +26,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 
 ## Is it safe?
 
-**For your PC.** Lantern installs for your user only, doesn't start with Windows, and never updates itself. It can reach four addresses and nothing else: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, and ntfy.sh while you are in a lobby. The Safety page lists every connection it makes. Your key is encrypted by Windows.
+**For your PC.** Lantern installs for your user only, and doesn't start with Windows. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
 
 **For your account.** Lantern never opens the game's process, reads its memory, changes its files, or reads or sends any input. It copies parts of the visible screen, like a screenshot, and draws its own window. The tests check this on the source and on the finished program, and no release is made if they fail.
 
@@ -36,6 +36,12 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 - You can switch off automatic map reading and pick maps by hand. If chat translation is off too, the screen is never read.
 
 **What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic when it changes. On Gemini's free plan Google may use what you send to improve its products.
+
+## Updates
+
+When Lantern opens, it asks GitHub whether there is a newer release and shows a button if so. Nothing is installed until you press it. The download is compared with the fingerprint GitHub states for the file and only started when it matches. You can switch the check off on the **Updates** page, which also has the changelog.
+
+The fingerprint protects against a damaged or swapped download. It can't protect against someone who takes over this GitHub account, so keep two-factor sign-in on.
 
 ## How the lobby works
 
@@ -57,7 +63,7 @@ On Linux or WSL with the .NET 10 SDK and NSIS (`apt install nsis`), this runs th
 ./build.sh
 ```
 
-To publish a new version, raise `Version` in `Directory.Build.props` and push: GitHub builds the setup, tries it on Windows and adds the release. This needs working GitHub Actions minutes on the account.
+To publish a new version, raise `Version` in `Directory.Build.props`, add the same version to the top of `CHANGELOG.md`, and push: GitHub builds the setup, tries it on Windows and adds the release. This needs working GitHub Actions minutes on the account.
 
 `src/Lantern.Core` holds everything that can be tested without Windows. `src/Lantern` is the window, the overlays and the screen reading. Every direct call into Windows is in `src/Lantern/Native.cs`.
 

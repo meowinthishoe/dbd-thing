@@ -34,6 +34,8 @@ internal sealed class Engine : IDisposable
     private bool _chatHidden;
     private string? _keyProblem;
 
+    /// <summary>false the very first time Lantern is opened.</summary>
+    public bool HadSettings { get; }
     public Settings Settings { get; }
     public NetLog Log { get; } = new();
     public CalloutLibrary Library { get; }
@@ -52,6 +54,7 @@ internal sealed class Engine : IDisposable
         _ui = ui;
         DataFolder = dataFolder;
         _settingsPath = Path.Combine(dataFolder, "settings.json");
+        HadSettings = File.Exists(_settingsPath);
         Settings = Settings.Load(_settingsPath);
         Library = new CalloutLibrary(Path.Combine(dataFolder, "callouts"), PictureConverter.ToPng);
         Budget = new RequestBudget(TimeSpan.FromSeconds(6.5), Settings.DailyLimit);     // about 9 a minute, inside the free limits

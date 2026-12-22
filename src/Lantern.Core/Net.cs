@@ -35,6 +35,8 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
     public const string Claude = "api.anthropic.com";
     public const string Callouts = "hens333.com";
     public const string Relay = "ntfy.sh";
+    public const string Releases = "api.github.com";
+    public const string ReleaseFiles = "release-assets.githubusercontent.com";
 
     public static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<string, string>
     {
@@ -42,6 +44,8 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
         [Claude] = "Translate chat (Claude)",
         [Callouts] = "Download callout maps",
         [Relay] = "Lobby (encrypted)",
+        [Releases] = "Look for an update",
+        [ReleaseFiles] = "Download an update",
     };
 
     public static HttpClient CreateClient(NetLog log) =>
@@ -54,7 +58,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
         }))
         { Timeout = TimeSpan.FromSeconds(60), MaxResponseContentBufferSize = 32 * 1024 * 1024 };
 
-    /// <summary>For the lobby's one long-running answer: same guard, no overall time limit.</summary>
+    /// <summary>For the lobby's long-running answer and big downloads: same guard, no overall time limit.</summary>
     public static HttpClient CreateListener(NetLog log)
     {
         var client = CreateClient(log);

@@ -10,6 +10,8 @@ SetCompressor /SOLID lzma
 !include MUI2.nsh
 !include x64.nsh
 !include WinVer.nsh
+!include FileFunc.nsh
+!include LogicLib.nsh
 
 !define FOLDER "$LOCALAPPDATA\Programs\Lantern"
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lantern"
@@ -38,6 +40,10 @@ VIAddVersionKey LegalCopyright ""
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; "/S /UPDATE" is what Lantern itself starts for an update: wait until it has closed, install, open it again
+Var Updating
+Var Waited
+
 ; A running program cannot be opened for writing
 !macro NotRunning
   again:
@@ -45,6 +51,12 @@ VIAddVersionKey LegalCopyright ""
     ClearErrors
     FileOpen $0 "${FOLDER}\Lantern.exe" a
     ${If} ${Errors}
+      ${If} $Updating == 1
+      ${AndIf} $Waited < 60
+        IntOp $Waited $Waited + 1
+        Sleep 500
+        Goto again
+      ${EndIf}
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Please close Lantern first." /SD IDCANCEL IDRETRY again
       SetErrorLevel 2
       Quit
@@ -61,7 +73,21 @@ Function .onInit
     Quit
   ${EndIf}
   StrCpy $INSTDIR "${FOLDER}"
+  StrCpy $Updating 0
+  StrCpy $Waited 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $Updating 1
+  ${EndIf}
   !insertmacro NotRunning
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} $Updating == 1
+    Exec '"${FOLDER}\Lantern.exe"'
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit

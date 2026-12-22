@@ -17,6 +17,9 @@ public sealed class Settings
     public int MapOpacity { get; set; } = 90;
     public bool HideInMenus { get; set; } = true;
 
+    public string SeenVersion { get; set; } = "";              // whose changes were shown
+    public bool LookForUpdates { get; set; } = true;           // only looks; installing always takes a click
+
     // Lobby
     public string PlayerName { get; set; } = "";
 
@@ -79,6 +82,7 @@ public sealed class Settings
         ChatSeconds = Math.Clamp(ChatSeconds, 5, 300);
         ChatTextSize = Math.Clamp(ChatTextSize, 10, 40);
         if (!ChatArea.IsUsable) ChatArea = default;
+        SeenVersion ??= "";
         GeminiKey ??= "";
         ClaudeKey ??= "";
         GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? GeminiTranslator.DefaultModel : GeminiModel;

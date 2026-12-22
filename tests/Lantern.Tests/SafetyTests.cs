@@ -79,19 +79,20 @@ public partial class SafetyTests
     }
 
     [Fact]
-    public void Only_four_hosts_are_reachable()
+    public void Only_the_known_hosts_are_reachable()
     {
-        Assert.Equal(["api.anthropic.com", "generativelanguage.googleapis.com", "hens333.com", "ntfy.sh"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["api.anthropic.com", "api.github.com", "generativelanguage.googleapis.com", "hens333.com", "ntfy.sh", "release-assets.githubusercontent.com"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
         // one HttpClient in the whole program, and it is the guarded one
         var clients = Sources().Where(s => s.Text.Contains("SocketsHttpHandler", StringComparison.Ordinal) || s.Text.Contains("new HttpClient(", StringComparison.Ordinal)).Select(s => s.Name);
         Assert.Equal(["Net.cs"], clients);
     }
 
     [Fact]
-    public void Programs_are_never_started_except_browser_and_folder()
+    public void Programs_are_never_started_except_browser_folder_and_the_checked_update()
     {
         var starts = Sources().SelectMany(s => s.Text.Split('\n').Where(l => l.Contains("Process.Start", StringComparison.Ordinal)).Select(l => (s.Name, l.Trim()))).ToList();
-        Assert.Equal(2, starts.Count);
+        Assert.Equal(3, starts.Count);
+        Assert.Single(starts, s => s.Item2 == "Process.Start(new ProcessStartInfo(setup, \"/S /UPDATE\") { UseShellExecute = false });");
         Assert.All(starts, s => Assert.Equal("MainWindow.xaml.cs", s.Name));
     }
 
