@@ -2,7 +2,7 @@
 
 A small Windows helper for Dead by Daylight. It does three things:
 
-- **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the menu. All maps from [hens333.com/callouts](https://hens333.com/callouts/) (58 in December 2026), each in classic and dark. New maps are picked up from there once a day, or with **Check for new maps**.
+- **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the lobby or the main menu. All maps from [hens333.com/callouts](https://hens333.com/callouts/) (58 in December 2026), each in classic and dark. New maps are picked up from there once a day, or with **Check for new maps**.
 - **Lobby.** Up to 4 friends see the same map. One person creates the lobby and sends the invite code; whoever finds or clicks the map first sets it for everyone.
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
 
@@ -35,7 +35,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 - **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation is off too, nothing is drawn over the game.
 - You can switch off automatic map reading and pick maps by hand. If chat translation is off too, the screen is never read.
 
-**What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic when it changes. On Gemini's free plan Google may use what you send to improve its products.
+**What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic, only when a new line of text shows up in it, and not during a match or in the main menu. The Home page counts the pictures sent today, and the Safety page lists every connection. On Gemini's free plan Google may use what you send to improve its products.
 
 ## Settings
 

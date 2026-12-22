@@ -143,8 +143,10 @@ internal sealed class Engine : IDisposable
 
     private readonly MapVote _vote = new();
     private bool _hard;
-    private int _menuSeen;
-    private bool _inMatch;
+    private int _look;
+    private readonly Scene _scene = new();
+    private int _outside;                  // looks with the map up and no menu
+    private bool SeenOutside => _outside >= 5;                  // that was a match: once a menu comes, it is over
     private bool _busyReading;
 
     private async Task MapLook()
@@ -153,10 +155,16 @@ internal sealed class Engine : IDisposable
         GameSeen?.Invoke(game is not null);
         Place(game);
         if (_busyReading) return;
-        if (!Settings.AutoMap) { MapStatus?.Invoke(Light.Off, "Off. Pick maps by hand on the Maps page."); return; }
-        if (!_reader.Available) { MapStatus?.Invoke(Light.Trouble, "Windows text recognition is missing. Add English under Windows Settings > Language."); return; }
-        if (game is null) { MapStatus?.Invoke(Light.Waiting, "Waiting for the game window."); return; }
-        if (!game.InFront) { MapStatus?.Invoke(Light.Waiting, "Paused while the game is in the background."); return; }
+        if (game is null) _scene.GameClosed();
+        if (!Settings.AutoMap)
+        {
+            MapStatus?.Invoke(Light.Off, "Off. Pick maps by hand on the Maps page.");
+            if (!Settings.ChatOn) return;                       // then the screen is never read
+        }
+        else if (!_reader.Available) { MapStatus?.Invoke(Light.Trouble, "Windows text recognition is missing. Add English under Windows Settings > Language."); }
+        else if (game is null) MapStatus?.Invoke(Light.Waiting, "Waiting for the game window.");
+        else if (!game.InFront) MapStatus?.Invoke(Light.Waiting, "Paused while the game is in the background.");
+        if (!_reader.Available || game is not { InFront: true }) return;
 
         _busyReading = true;
         try
@@ -165,21 +173,32 @@ internal sealed class Engine : IDisposable
             var hard = _hard;
             var lines = await ReadArea(game, Area.MapName, hard);
             var map = _vote.Push(MapMatcher.Find(lines));
-            if (map is not null && !(map.Id == _dismissed.Id && DateTime.Now < _dismissed.Until) && (!_mapShown || map.Id != _map?.Id))
+            var signs = new Signs(map is not null, false, false);
+            if (map is null && (_mapShown || Settings.ChatOn || _scene.Now == Scene.Kind.Match))
+            {
+                // one of the two places per look
+                if (_look++ % 2 == 0) signs = signs with { Button = MenuWords.Any(await ReadArea(game, Area.MenuButton, hard: false)) };
+                else signs = signs with { MainMenu = MenuWords.Main(lines) || MenuWords.Main(await ReadArea(game, Area.MainMenu, hard: false)) };
+            }
+            var before = _scene.Now;
+            if (_scene.See(signs, DateTime.Now))
+            {
+                Budget.NewScreen();
+                // a map picked while still in the menu waits for the match; one that was up during a match is done
+                if (_mapShown && Settings.HideInMenus && (SeenOutside || before == Scene.Kind.Match)) { HideMap(byUser: false); Lobby?.MatchOver(); }
+            }
+            if (!SeenOutside) _outside = _scene.Now != Scene.Kind.Menu && _mapShown && !signs.Button && !signs.MainMenu ? _outside + 1 : 0;
+
+            if (Settings.AutoMap && map is not null && !(map.Id == _dismissed.Id && DateTime.Now < _dismissed.Until) && (!_mapShown || map.Id != _map?.Id))
             {
                 ShowMap(map);
                 Lobby?.Pick(map, byHand: false);
             }
-            else if (_mapShown && Settings.HideInMenus && map is null)
-            {
-                // a map picked while still in the menu stays: only leaving a match hides it
-                var menu = MenuWords.Any(await ReadArea(game, Area.MenuButton, hard: false));
-                if (!menu) _inMatch = true;
-                _menuSeen = menu && _inMatch ? _menuSeen + 1 : 0;
-                if (_menuSeen >= 2) { HideMap(byUser: false); Lobby?.MatchOver(); }
-            }
-            if (_mapShown) MapStatus?.Invoke(Light.On, _picture ? $"{_map!.Name}, {_map.Realm}" : $"{_map!.Name}: no callout picture yet.");
-            else MapStatus?.Invoke(Light.On, "Watching for the map name.");
+            Place(GameWindow.Find());
+            if (!Settings.AutoMap) return;
+            if (!_mapShown) MapStatus?.Invoke(Light.On, "Watching for the map name.");
+            else if (InMenu) MapStatus?.Invoke(Light.On, $"{_map!.Name}: hidden until the match starts.");
+            else MapStatus?.Invoke(Light.On, _picture ? $"{_map!.Name}, {_map.Realm}" : $"{_map!.Name}: no callout picture yet.");
         }
         finally { _busyReading = false; }
     }
@@ -190,11 +209,13 @@ internal sealed class Engine : IDisposable
         return await _reader.ReadAsync(GrayImage.ForReading(shot.Bgra, shot.Width, shot.Height, shot.Stride, game.Bounds.Height, hard));
     });
 
+    private bool InMenu => Settings.HideInMenus && _scene.Now == Scene.Kind.Menu;
+
     public MapInfo? CurrentMap => _mapShown ? _map : null;
 
     public void ShowMap(MapInfo map)
     {
-        if (!_mapShown || _map?.Id != map.Id) { _menuSeen = 0; _inMatch = false; }
+        if (!_mapShown || _map?.Id != map.Id) _outside = 0;
         _map = map;
         _mapShown = true;
         var callout = Library.Find(map, Settings.MapStyle);
@@ -223,7 +244,6 @@ internal sealed class Engine : IDisposable
     {
         if (byUser && _map is not null) _dismissed = (_map.Id, DateTime.Now.AddSeconds(45));
         _mapShown = false;
-        _menuSeen = 0;
         _previewUntil = default;
         Place(GameWindow.Find());
     }
@@ -231,12 +251,17 @@ internal sealed class Engine : IDisposable
     public void ToggleMap()
     {
         if (_mapShown) HideMap(byUser: true);
-        else if (_map is not null) ShowMap(_map);
+        else if (_map is not null)
+        {
+            _scene.Asked(DateTime.Now);
+            if (InMenu) PreviewMap(_map); else ShowMap(_map);
+        }
     }
 
     /// <summary>A click or the search: shown here and in the lobby.</summary>
     public void PickMap(MapInfo map)
     {
+        _scene.Asked(DateTime.Now);
         PreviewMap(map);
         Lobby?.Pick(map, byHand: true);
     }
@@ -269,10 +294,10 @@ internal sealed class Engine : IDisposable
         var preview = DateTime.Now < _previewUntil;
         var area = game?.Bounds ?? (preview ? PrimaryScreen() : default);
         var visible = !area.IsEmpty && (game?.InFront == true || preview);
-        if (_mapShown && _picture && !Settings.MapInWindow && visible)
+        if (_mapShown && _picture && !Settings.MapInWindow && visible && (preview || !InMenu))
             _mapOverlay.ShowAt(OverlayPlacement.Map(area, Settings.MapX, Settings.MapY, Settings.MapSize, _mapOverlay.Aspect, Settings.MapRotation, area.Height / 60));
         else if (_mapOverlay.IsVisible) _mapOverlay.Hide();
-        if (preview && game?.InFront != true && _previewUntil != default)
+        if (preview && (game?.InFront != true || InMenu) && _previewUntil != default)
             _ = Task.Delay(8200).ContinueWith(_ => _ui.BeginInvoke(() => { if (DateTime.Now >= _previewUntil) Place(GameWindow.Find()); }), TaskScheduler.Default);
 
         if (!_chatHidden && _chatOverlay.HasLines && Settings.ChatArea.IsUsable && game?.InFront == true)
@@ -301,6 +326,7 @@ internal sealed class Engine : IDisposable
         lobby.MapPicked += (map, by) => _ui.BeginInvoke(() =>
         {
             if (Lobby != lobby || (_mapShown && _map?.Id == map.Id)) return;
+            _scene.Asked(DateTime.Now);
             ShowMap(map);
         });
         lobby.Start();
@@ -332,6 +358,7 @@ internal sealed class Engine : IDisposable
     {
         _keyProblem = null;
         _watch.Reset();
+        Budget.NewScreen();
     }
 
     public void ToggleChat()
@@ -350,6 +377,12 @@ internal sealed class Engine : IDisposable
         var game = GameWindow.Find();
         if (game is null) { ChatStatus?.Invoke(Light.Waiting, "Waiting for the game window."); return; }
         if (!game.InFront) { ChatStatus?.Invoke(Light.Waiting, "Paused while the game is in the background."); return; }
+        if (_reader.Available && _look < 3) return;             // which screen this is comes first
+        if (!_scene.ChatPossible(DateTime.Now))
+        {
+            ChatStatus?.Invoke(Light.Waiting, _scene.Now == Scene.Kind.Match ? "Paused during the match. Nothing is sent." : "Paused in the main menu. Nothing is sent.");
+            return;
+        }
         if (_asking) return;
 
         var area = Settings.ChatArea.On(game.Bounds);
@@ -358,9 +391,9 @@ internal sealed class Engine : IDisposable
             var s = Shot.Take(area);
             return (s, s is not null && _watch.Look(GrayImage.FromBgraMin(s.Bgra, s.Width, s.Height, s.Stride)));
         });
-        if (_trouble is null) ChatStatus?.Invoke(Light.On, _watch.HasText ? "Reading the chat." : "No chat text in the marked area.");
+        if (_trouble is null) ChatStatus?.Invoke(Light.On, _watch.HasText ? $"Reading the chat. {Budget.Used} pictures sent today." : $"No chat text in the marked area. {Budget.Used} pictures sent today.");
         // Looked away while the picture was taken? Then it may show something else: never send it.
-        if (shot is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true) return;
+        if (shot is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;
         _watch.MarkSent();
         _ = Ask(shot);
     }
@@ -384,8 +417,9 @@ internal sealed class Engine : IDisposable
                 throw new TranslateException(TranslateProblem.NoConnection, "The service took too long.");
             }
             _trouble = null;
-            Budget.Answered(DateTime.Now, seen.Count > 0);
-            foreach (var m in _history.Add(seen))
+            var fresh = _history.Add(seen);
+            Budget.Answered(DateTime.Now, seen.Count > 0, fresh.Count > 0);
+            foreach (var m in fresh)
             {
                 Message?.Invoke(m);
                 if (m.Foreign) _chatOverlay.Add(m, Settings.ChatTextSize, Settings.ChatSeconds);
@@ -395,7 +429,8 @@ internal sealed class Engine : IDisposable
         catch (TranslateException e)
         {
             _trouble = e.Message;
-            _watch.Reset();                                         // read the same text again after the wait
+            // read the same text again after the wait, unless the service will not answer this picture anyway
+            if (e.Problem is not (TranslateProblem.Refused or TranslateProblem.BadAnswer)) _watch.TakeBack();
             if (e.Problem is TranslateProblem.BadKey or TranslateProblem.BadModel) _keyProblem = e.Message;
             else Budget.Refused(DateTime.Now, e.RetryAfter);
             ChatStatus?.Invoke(Light.Trouble, e.Message);

@@ -94,7 +94,7 @@
                   <StackPanel Margin="0,0,20,10" Width="150"><TextBlock x:Name="TurnText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="TurnSlider" Minimum="0" Maximum="345" TickFrequency="15" IsSnapToTickEnabled="True" ValueChanged="SliderMoved"/></StackPanel>
                 </WrapPanel>
                 <CheckBox x:Name="NamesBox" Content="Write the map name under dark pictures" Click="SettingClicked"/>
-                <CheckBox x:Name="HideMenusBox" Content="Hide the map when the match is over" Click="SettingClicked"/>
+                <CheckBox x:Name="HideMenusBox" Content="Hide the map outside a match (main menu, lobby)" Click="SettingClicked"/>
                 <TextBlock x:Name="CoverNote" Style="{StaticResource Body}" FontSize="13" Foreground="{StaticResource Amber}" Margin="0,6,0,0"/>
               </StackPanel>
             </Grid>
@@ -152,7 +152,7 @@
       <ScrollViewer x:Name="ChatPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
           <TextBlock Text="Chat" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="When the chat text changes, a picture of only the area you mark goes to the service you pick. It can show other players' names and messages."/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="A picture of only the area you mark goes to the service you pick, and only when a new line of text shows up there. Never during a match or in the main menu. It can show other players' names and messages."/>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="1. Service and key" Style="{StaticResource H2}" Margin="0,0,0,12"/>

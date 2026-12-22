@@ -6,6 +6,9 @@ public readonly record struct Area(double X, double Y, double Width, double Heig
     /// <summary>Bottom left, where the map name appears when a trial starts (also when the picture has black bars).</summary>
     public static readonly Area MapName = new(0.0, 0.55, 0.72, 0.43);
 
+    /// <summary>Left, where the main menu lists RIFT PASS, QUESTS, STORE and QUIT.</summary>
+    public static readonly Area MainMenu = new(0.0, 0.36, 0.32, 0.62);
+
     /// <summary>Bottom right, where PLAY / READY / CANCEL / CONTINUE stand outside a trial.</summary>
     public static readonly Area MenuButton = new(0.70, 0.78, 0.30, 0.22);
 

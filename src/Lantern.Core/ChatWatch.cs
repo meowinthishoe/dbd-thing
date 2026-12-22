@@ -1,76 +1,135 @@
 namespace Lantern.Core;
 
 /// <summary>
-/// Notices on this PC whether the text in the chat area changed, so a picture is sent only when there is
-/// something new to read. The lobby moving behind the chat does not count: only thin bright strokes do.
+/// Notices on this PC whether there is a new line of text in the chat area, so a picture is sent only when there is
+/// something new to read. Other bright things, the scene moving behind the chat, and lines that were sent already
+/// (also after they moved up) do not count.
 /// </summary>
 public sealed class ChatWatch
 {
-    private const int Cell = 8;
     private const int StrokeLevel = 90;              // of the relief picture
-    private const double MinText = 0.002, MaxText = 0.35;
+    private const int Steady = 2;                    // looks a line has to stay where it is
+    private const int Remember = 4;                  // sent pictures
 
-    private bool[]? _sent;
-    private bool[]? _last;
-    private int _w, _h;
-
-    /// <returns>True once new text has settled (two looks alike) and differs from the last text sent.</returns>
-    public bool Look(GrayImage gray)
-    {
-        var strokes = gray.Relief(10, 2.0);
-        var now = Cells(strokes, out var share);
-        if (gray.Width != _w || gray.Height != _h) { (_w, _h) = (gray.Width, gray.Height); _sent = _last = null; }
-        var settled = _last is not null && Difference(_last, now) < 0.06;
-        _last = now;
-        HasText = share is > MinText and < MaxText;
-        if (!HasText || !settled) return false;
-        return _sent is null || Difference(_sent, now) > 0.08;
-    }
+    private readonly List<Strokes> _before = [];
+    private readonly List<Strokes> _sent = [];
+    private Strokes? _now;
 
     public bool HasText { get; private set; }
 
-    public void MarkSent() => _sent = _last;
-
-    public void Reset() => _sent = _last = null;
-
-    private static bool[] Cells(GrayImage strokes, out double share)
+    /// <returns>True once a line that was not sent yet stands still.</returns>
+    public bool Look(GrayImage gray)
     {
-        int cw = Math.Max(1, strokes.Width / Cell), ch = Math.Max(1, strokes.Height / Cell);
-        var cells = new bool[cw * ch];
-        long total = 0;
-        for (var cy = 0; cy < ch; cy++)
-            for (var cx = 0; cx < cw; cx++)
-            {
-                var n = 0;
-                for (var y = cy * Cell; y < Math.Min((cy + 1) * Cell, strokes.Height); y++)
-                    for (var x = cx * Cell; x < Math.Min((cx + 1) * Cell, strokes.Width); x++)
-                        if (strokes.Data[y * strokes.Width + x] >= StrokeLevel) n++;
-                total += n;
-                cells[cy * cw + cx] = n >= 6;
-            }
-        share = (double)total / strokes.Data.Length;
-        return cells;
+        var relief = gray.Relief(10, 2.0);
+        if (_now is not null && (_now.Width != gray.Width || _now.Height != gray.Height)) Reset();
+        _now = new Strokes(relief, StrokeLevel);
+        var lines = TextLines.Find(relief, StrokeLevel).Where(l => _before.Count >= Steady && _before.All(b => b.Has(_now, l, 0))).ToList();
+        _before.Add(_now);
+        if (_before.Count > Steady) _before.RemoveAt(0);
+        HasText = lines.Count > 0;
+        return HasText && !_sent.Any(s => s.HasAll(_now, lines));
     }
 
-    /// <summary>Changed cells relative to the cells that carry text in either picture.</summary>
-    private static double Difference(bool[] a, bool[] b)
+    /// <summary>The picture of the last look goes out: what is in it is not new any more.</summary>
+    public void MarkSent()
     {
-        if (a.Length != b.Length) return 1;
-        int changed = 0, used = 0;
-        for (var i = 0; i < a.Length; i++)
+        if (_now is null) return;
+        _sent.Add(_now);
+        if (_sent.Count > Remember) _sent.RemoveAt(0);
+    }
+
+    /// <summary>That picture was not read after all; look at the same text again.</summary>
+    public void TakeBack() { if (_sent.Count > 0) _sent.RemoveAt(_sent.Count - 1); }
+
+    public void Reset()
+    {
+        _before.Clear();
+        _sent.Clear();
+        _now = null;
+        HasText = false;
+    }
+
+    /// <summary>Which pixels are bright, and the same one pixel wider on all sides.</summary>
+    private sealed class Strokes
+    {
+        private readonly bool[] _on, _wide;
+
+        public int Width { get; }
+        public int Height { get; }
+
+        public Strokes(GrayImage relief, int level)
         {
-            if (a[i] || b[i]) used++;
-            if (a[i] != b[i]) changed++;
+            (Width, Height) = (relief.Width, relief.Height);
+            _on = new bool[relief.Data.Length];
+            _wide = new bool[relief.Data.Length];
+            for (var y = 0; y < Height; y++)
+                for (var x = 0; x < Width; x++)
+                {
+                    if (relief.Data[y * Width + x] < level) continue;
+                    _on[y * Width + x] = true;
+                    for (var ny = Math.Max(0, y - 1); ny <= Math.Min(Height - 1, y + 1); ny++)
+                        for (var nx = Math.Max(0, x - 1); nx <= Math.Min(Width - 1, x + 1); nx++) _wide[ny * Width + nx] = true;
+                }
         }
-        return used == 0 ? 0 : (double)changed / used;
+
+        /// <summary>Every one of these lines is here, at any height. Two alike need two here: "gg" can be written twice.</summary>
+        public bool HasAll(Strokes other, IReadOnlyList<TextLine> lines)
+        {
+            var taken = new List<(int Top, int Bottom, int Left, int Right)>();
+            foreach (var l in lines)
+            {
+                var found = false;
+                for (var step = 0; step <= 2 * Height && !found; step++)
+                {
+                    var up = step % 2 == 0 ? step / 2 : -(step + 1) / 2;         // where it was first, then further and further away
+                    int top = l.Top + up, bottom = l.Bottom + up;
+                    if (top < 0 || bottom >= Height || taken.Any(t => top <= t.Bottom && bottom >= t.Top && l.Left <= t.Right && l.Right >= t.Left)) continue;
+                    if (!Has(other, l, up)) continue;
+                    taken.Add((top, bottom, l.Left, l.Right));
+                    found = true;
+                }
+                if (!found) return false;
+            }
+            return true;
+        }
+
+        /// <summary>The line of the other picture is here too, moved by some rows.</summary>
+        public bool Has(Strokes other, TextLine l, int up)
+        {
+            int height = l.Bottom - l.Top + 1, wide = Math.Max(5, height * 2 / 3), parts = (l.Right - l.Left) / wide + 1;
+            var part = new (int There, int Both, int Here, int Back)[parts];      // about a letter each
+            for (var x = l.Left; x <= l.Right; x++)
+            {
+                ref var p = ref part[(x - l.Left) / wide];
+                for (var y = l.Top; y <= l.Bottom; y++)
+                {
+                    int a = y * Width + x, b = (y + up) * Width + x;
+                    if (other._on[a]) { p.There++; if (_wide[b]) p.Both++; }
+                    if (_on[b]) { p.Here++; if (other._wide[a]) p.Back++; }
+                }
+                // most heights are wrong and show it early
+                if ((x - l.Left) % wide == wide - 1 && p.Both < 0.35 * p.There && p.There > height) return false;
+            }
+            int there = part.Sum(p => p.There), here = part.Sum(p => p.Here);
+            if (there == 0 || part.Sum(p => p.Both) < 0.88 * there || part.Sum(p => p.Back) < 0.75 * here) return false;
+            // one other letter makes another message
+            if (part.Any(p => p.There > height && p.Both < 0.72 * p.There || p.Here > height && p.Back < 0.5 * p.Here)) return false;
+
+            // "Ana: gg" is not the start of "Ana: gg wp": what follows must be the same, too
+            int more = 0, end = Math.Min(Width - 1, l.Right + 2 * height);
+            for (var y = l.Top; y <= l.Bottom; y++)
+                for (var x = l.Right + 2; x <= end; x++)
+                    if (_on[(y + up) * Width + x] && !other._wide[y * Width + x]) more++;
+            return more < 0.12 * height * 2 * height;
+        }
     }
 }
 
 /// <summary>Keeps requests inside the service's free limits: a pause between two, a cap per day, waits after errors.</summary>
 public sealed class RequestBudget(TimeSpan minGap, int perDay)
 {
-    private DateTime _next = DateTime.MinValue;
-    private int _empty;
+    private DateTime _next = DateTime.MinValue, _quiet = DateTime.MinValue;
+    private int _empty, _failed;
 
     public DateOnly Day { get; private set; }
     public int Used { get; private set; }
@@ -81,24 +140,32 @@ public sealed class RequestBudget(TimeSpan minGap, int perDay)
     public bool MaySend(DateTime now)
     {
         Roll(now);
-        return Used < PerDay && now >= _next;
+        return Used < PerDay && now >= _next && now >= _quiet;
     }
 
     public bool DayIsUsedUp(DateTime now) { Roll(now); return Used >= PerDay; }
 
     public void Sent(DateTime now) { Roll(now); Used++; _next = now + minGap; }
 
-    /// <summary>Pictures without any message in them: wait longer each time (15 s up to 5 min).</summary>
-    public void Answered(DateTime now, bool anyMessage)
+    /// <summary>Nothing new in the picture: wait longer each time, up to a minute with the chat there, 5 without any.</summary>
+    public void Answered(DateTime now, bool anyMessage, bool anyNew)
     {
-        _empty = anyMessage ? 0 : Math.Min(_empty + 1, 6);
-        if (_empty > 0) WaitUntil(now + TimeSpan.FromSeconds(Math.Min(300, 15 * Math.Pow(2, _empty - 1))));
+        _failed = 0;
+        _empty = anyNew ? 0 : Math.Min(_empty + 1, 6);
+        _quiet = _empty == 0 ? DateTime.MinValue : now + TimeSpan.FromSeconds(Math.Min(anyMessage ? 60 : 300, 15 * Math.Pow(2, _empty - 1)));
     }
 
-    public void Refused(DateTime now, TimeSpan? retryAfter) =>
-        WaitUntil(now + TimeSpan.FromSeconds(Math.Clamp(retryAfter?.TotalSeconds ?? 30, 5, 3600)));
+    /// <summary>Another screen: what was empty before says nothing about it.</summary>
+    public void NewScreen() { _empty = 0; _quiet = DateTime.MinValue; }
 
-    private void WaitUntil(DateTime t) { if (t > _next) _next = t; }
+    /// <summary>Not answered: as long as the service says, and longer each time.</summary>
+    public void Refused(DateTime now, TimeSpan? retryAfter)
+    {
+        _failed = Math.Min(_failed + 1, 6);
+        var wait = Math.Max(Math.Clamp(retryAfter?.TotalSeconds ?? 30, 5, 3600), Math.Min(600, 15 * Math.Pow(2, _failed - 1)));
+        var until = now + TimeSpan.FromSeconds(wait);
+        if (until > _next) _next = until;
+    }
 
     private void Roll(DateTime now)
     {

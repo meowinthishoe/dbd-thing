@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Lantern.Core;
+using SkiaSharp;
 
 namespace Lantern.Tests;
 
@@ -120,7 +121,7 @@ public class ChatTests
         b.Sent(t);
         Assert.False(b.MaySend(t.AddSeconds(5)));
         Assert.True(b.MaySend(t.AddSeconds(6)));
-        b.Answered(t, anyMessage: false);
+        b.Answered(t, anyMessage: false, anyNew: false);
         Assert.False(b.MaySend(t.AddSeconds(14)));
         b.Refused(t, TimeSpan.FromSeconds(60));
         Assert.False(b.MaySend(t.AddSeconds(59)));
@@ -130,32 +131,108 @@ public class ChatTests
         Assert.True(b.MaySend(t.AddDays(1)));
     }
 
-    // --- change detection on drawn pictures ---------------------------------------------------------
-
-    /// <summary>Strokes like letters on a smooth background that can move.</summary>
-    private static GrayImage Chat(int lines, int background)
+    [Fact]
+    public void Budget_slows_down_when_nothing_new_comes_back()
     {
-        const int w = 480, h = 240;
-        var d = new byte[w * h];
-        for (var y = 0; y < h; y++)
-            for (var x = 0; x < w; x++) d[y * w + x] = (byte)(40 + 25 * Math.Sin((x + background) / 40.0) + 10 * Math.Sin((y - background) / 30.0));
-        for (var l = 0; l < lines; l++)
-            for (var x = 10; x < 200 + 37 * l; x += 5)
-                for (var y = 0; y < 12; y++) for (var s = 0; s < 2; s++) d[(20 + l * 24 + y) * w + x + s] = 220;
-        return new GrayImage(w, h, d);
+        var t = new DateTime(2026, 12, 22, 12, 0, 0);
+        var b = new RequestBudget(TimeSpan.FromSeconds(6), 1000);
+        for (var i = 0; i < 10; i++) b.Answered(t, anyMessage: true, anyNew: false);
+        Assert.False(b.MaySend(t.AddSeconds(59)));
+        Assert.True(b.MaySend(t.AddSeconds(60)));
+        for (var i = 0; i < 10; i++) b.Answered(t, anyMessage: false, anyNew: false);
+        Assert.False(b.MaySend(t.AddSeconds(299)));
+        b.NewScreen();
+        Assert.True(b.MaySend(t));
+
+        b.Refused(t, TimeSpan.FromSeconds(5));
+        b.Refused(t, TimeSpan.FromSeconds(5));
+        b.NewScreen();                                             // what the service asked for still counts
+        Assert.False(b.MaySend(t.AddSeconds(29)));
+        Assert.True(b.MaySend(t.AddSeconds(30)));
+    }
+
+    // --- new lines of text, on drawn pictures -------------------------------------------------------
+
+    private static readonly SKTypeface Letters = SKTypeface.FromFamilyName("sans-serif") ?? SKTypeface.Default;
+
+    /// <summary>A dim scene of soft shapes and crossing branches, moved by some pixels, with lines of chat on it.</summary>
+    private static GrayImage Picture(int scene, params string[] lines)
+    {
+        const int w = 520, h = 240;
+        using var b = new SKBitmap(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using var c = new SKCanvas(b);
+        c.Clear(new SKColor(25, 28, 35));
+        var random = new Random(5);
+        using var paint = new SKPaint { IsAntialias = true };
+        for (var i = 0; i < 60; i++)
+        {
+            paint.Color = new SKColor(90, 95, 105, (byte)random.Next(40, 160));
+            paint.StrokeWidth = random.Next(1, 7);
+            float x = random.Next(-100, w + 100) + scene, y = random.Next(-50, h + 50);
+            c.DrawLine(x, y, x + random.Next(-90, 90), y + random.Next(-90, 90), paint);
+        }
+        using var font = new SKFont(Letters, 17);
+        paint.Color = new SKColor(215, 215, 215);
+        for (var i = 0; i < lines.Length; i++) c.DrawText(lines[i], 12, h - 14 - (lines.Length - 1 - i) * 25, SKTextAlign.Left, font, paint);
+        c.Flush();
+        return GrayImage.FromBgraMin(b.GetPixelSpan(), w, h, b.RowBytes);
+    }
+
+    private static int Sent(ChatWatch w, int looks, Func<int, GrayImage> picture)
+    {
+        var n = 0;
+        for (var i = 0; i < looks; i++) if (w.Look(picture(i))) { n++; w.MarkSent(); }
+        return n;
     }
 
     [Fact]
-    public void Only_new_text_counts_as_change()
+    public void Each_new_line_is_sent_once()
     {
         var w = new ChatWatch();
-        Assert.False(w.Look(Chat(0, 0)));
+        Assert.Equal(0, Sent(w, 10, i => Picture(i)));
         Assert.False(w.HasText);
-        Assert.False(w.Look(Chat(2, 0)));          // just appeared, not settled yet
-        Assert.True(w.Look(Chat(2, 5)));
-        w.MarkSent();
-        for (var i = 0; i < 20; i++) Assert.False(w.Look(Chat(2, 10 * i)));      // only the background moves
-        w.Look(Chat(3, 0));
-        Assert.True(w.Look(Chat(3, 3)));
+        Assert.Equal(1, Sent(w, 10, i => Picture(3 * i, "Ana: hello everyone")));
+        Assert.Equal(1, Sent(w, 10, i => Picture(3 * i, "Ana: hello everyone", "Bo: gg wp all")));
+        Assert.Equal(1, Sent(w, 10, i => Picture(3 * i, "Ana: hello everyone", "Bo: gg wp all", "Bo: gg")));       // not the start of the one above
+        Assert.Equal(1, Sent(w, 10, i => Picture(3 * i, "Ana: hello everyone", "Bo: gg wp all", "Bo: gg", "Bo: gg")));
+        Assert.Equal(0, Sent(w, 10, i => Picture(3 * i, "Bo: gg wp all", "Bo: gg", "Bo: gg")));                    // the oldest one went away
+        Assert.Equal(0, Sent(w, 5, i => Picture(3 * i)));
+        Assert.Equal(0, Sent(w, 10, i => Picture(3 * i, "Ana: hello everyone", "Bo: gg wp all")));                 // chat opened again
+    }
+
+    [Theory]
+    [InlineData("Bo: no", "Bo: yo")]
+    [InlineData("Ana: да", "Ana: не")]
+    [InlineData("Yu: 10", "Yu: 16")]
+    [InlineData("Al: hook", "Al: look")]
+    public void Short_messages_that_look_alike_are_both_sent(string first, string second)
+    {
+        var w = new ChatWatch();
+        Assert.Equal(1, Sent(w, 8, i => Picture(i, "Someone: hello there", "Other: hi all", first)));
+        Assert.Equal(1, Sent(w, 8, i => Picture(i, "Other: hi all", first, second)));
+    }
+
+    [Fact]
+    public void A_picture_that_was_not_read_is_tried_again()
+    {
+        var w = new ChatWatch();
+        Assert.Equal(1, Sent(w, 6, i => Picture(0, "Ana: hello everyone")));
+        w.TakeBack();
+        Assert.Equal(1, Sent(w, 6, i => Picture(0, "Ana: hello everyone")));
+    }
+
+    [Fact]
+    public void Scenery_without_letters_is_never_sent()
+    {
+        var w = new ChatWatch();
+        for (var spot = 0; spot < 30; spot++) Assert.Equal(0, Sent(w, 5, _ => Picture(37 * spot)));                // walk, stand still, walk
+    }
+
+    [Fact]
+    public void Another_size_of_the_area_starts_over()
+    {
+        var w = new ChatWatch();
+        Sent(w, 4, _ => Picture(0, "Ana: hello everyone"));
+        Assert.False(w.Look(new GrayImage(100, 50, new byte[5000])));
     }
 }

@@ -94,10 +94,20 @@ public sealed class MapVote
     }
 }
 
-/// <summary>The big button at the bottom right exists only outside a trial (lobby, search, result screen).</summary>
+/// <summary>Words that are only on the screen outside a trial.</summary>
 public static class MenuWords
 {
-    private static readonly HashSet<string> Words = ["PLAY", "READY", "CANCEL", "CONTINUE"];
+    private static readonly HashSet<string> Words = ["PLAY", "READY", "UNREADY", "CANCEL", "CONTINUE"];
+    private static readonly HashSet<string> Entries = [.. new[] { "RIFT PASS", "QUESTS", "STORE", "ARCHIVES", "PLAY EVENT", "EVENT INFO" }.Select(NameText.Key)];
+
+    /// <summary>The list on the left of the main menu: two of its entries, or QUIT [ESC] below it.</summary>
+    public static bool Main(IEnumerable<string> lines)
+    {
+        var keys = lines.Select(NameText.Key).Distinct().ToList();
+        return keys.Count(Entries.Contains) >= 2 || keys.Any(k => k.StartsWith("QUIT", StringComparison.Ordinal) && k.Contains("ESC", StringComparison.Ordinal) && k.Length <= 10);
+    }
+
+    /// <summary>The big button at the bottom right (lobby, search, screen after a match).</summary>
 
     public static bool Any(IEnumerable<string> lines) => lines.Any(l =>
     {

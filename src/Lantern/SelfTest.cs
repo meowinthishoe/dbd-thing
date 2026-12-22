@@ -79,7 +79,10 @@ internal static class SelfTest
             var realm = new TextBlock { Text = "THE MACMILLAN ESTATE", FontSize = 18, Foreground = new SolidColorBrush(Color.FromRgb(120, 120, 120)) };
             var banner = new StackPanel { Children = { name, new Border { Height = 1, Width = 460, Background = Brushes.Gray, HorizontalAlignment = HorizontalAlignment.Left }, realm }, Margin = new Thickness(60, 0, 0, 90), VerticalAlignment = VerticalAlignment.Bottom };
             var button = new TextBlock { Text = "CONTINUE", FontSize = 26, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Margin = new Thickness(0, 0, 60, 60), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed };
-            game = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Left = 0, Top = 0, Width = 1000, Height = 700, Topmost = true, Background = Scenery(), Content = new Grid { Children = { banner, button } } };
+            var list = new StackPanel { Margin = new Thickness(60, 290, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
+            foreach (var entry in new[] { "RIFT PASS", "QUESTS", "STORE", "QUIT [ESC]" })
+                list.Children.Add(new TextBlock { Text = entry, FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(190, 190, 190)), Margin = new Thickness(0, 0, 0, 62) });
+            game = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Left = 0, Top = 0, Width = 1000, Height = 700, Topmost = true, Background = Scenery(), Content = new Grid { Children = { banner, button, list } } };
             game.Show();
             var handle = new WindowInteropHelper(game).Handle;
             GameWindow.Stand = () => GameWindow.From(handle) is { } g ? g with { InFront = true } : null;
@@ -106,7 +109,29 @@ internal static class SelfTest
             button.Visibility = Visibility.Visible;
             await Until(() => main.Engine.CurrentMap is null, 15, "map did not go away in the menu");
             Need(!overlay.IsVisible, "overlay hidden");
-            return "recognised, shown, hidden";
+
+            // the next match, left early to the main menu; then one that ends in the lobby
+            button.Visibility = Visibility.Collapsed;
+            await Match("DEAD SANDS", "FORSAKEN BONEYARD", "dead-sands", list, "main menu");
+            button.Text = "READY";
+            await Match("RANCID ABATTOIR", "COLDWIND FARM", "rancid-abattoir", button, "lobby");
+            main.Engine.PickMap(MapCatalog.ById("coal-tower")!);
+            await Task.Delay(9500);
+            Need(main.Engine.CurrentMap is not null && Overlay() is not { IsVisible: true }, "a map picked in the lobby waits for the match");
+            button.Visibility = Visibility.Collapsed;
+            return "recognised, shown, hidden after the match, in the main menu and in the lobby";
+
+            async Task Match(string title, string place, string id, UIElement menu, string where)
+            {
+                (name.Text, realm.Text, banner.Visibility) = (title, place, Visibility.Visible);
+                await Until(() => main.Engine.CurrentMap?.Id == id && Overlay() is { IsVisible: true }, 15, title + " was not shown");
+                banner.Visibility = Visibility.Collapsed;
+                await Task.Delay(2500);
+                Need(main.Engine.CurrentMap is not null, "stays during the match");
+                menu.Visibility = Visibility.Visible;
+                await Until(() => main.Engine.CurrentMap is null, 15, "map did not go away in the " + where);
+                if (menu != button) menu.Visibility = Visibility.Collapsed;
+            }
         });
 
         await Check("nothing went online", () =>
