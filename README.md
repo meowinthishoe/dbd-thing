@@ -8,7 +8,7 @@ A small Windows helper for Dead by Daylight. It does three things:
 
 You can also find a map by typing a few letters and pressing Enter, and drag the overlay anywhere, resize it, turn it or make it see-through.
 
-> **Status:** version 0.9 is a first test version. Its logic, the picture download and the lobby are tested, but the finished program has not yet been run on a real Windows PC or next to the game.
+> **Status:** version 0.9 is a first test version. GitHub installs and tries it on a real Windows before each release, with a stand-in window playing the game. It has not yet been tried next to the real game, or with a real translation key.
 
 ## Install
 
