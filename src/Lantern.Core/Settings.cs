@@ -38,7 +38,8 @@ public sealed class Settings
     public string ClaudeModel { get; set; } = ClaudeTranslator.DefaultModel;
     public string Language { get; set; } = "English";
     public Area ChatArea { get; set; }
-    public int DailyLimit { get; set; } = 300;
+    public int DailyLimit { get; set; } = 450;                 // Gemini's free plan allows 500 for the default model
+    public bool LimitRaised { get; set; }                      // the default was 300 up to 0.13.2
     public int ChatSeconds { get; set; } = 25;
     public int ChatTextSize { get; set; } = 15;
     public DateOnly UsedDay { get; set; }
@@ -76,6 +77,7 @@ public sealed class Settings
 
     public void Save(string path)
     {
+        LimitRaised = true;                                     // from here on 300 is somebody's choice
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + ".new";
         File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
@@ -96,6 +98,7 @@ public sealed class Settings
         if (!Languages.Contains(Language)) Language = "English";
         MapSize = Math.Clamp(MapSize, 15, 55);
         MapOpacity = Math.Clamp(MapOpacity, 20, 100);
+        if (!LimitRaised && DailyLimit == 300 && Service == "gemini") DailyLimit = 450;     // Claude costs money: not raised unasked
         DailyLimit = Math.Clamp(DailyLimit, 10, 5000);
         ChatSeconds = Math.Clamp(ChatSeconds, 5, 300);
         ChatTextSize = Math.Clamp(ChatTextSize, 10, 40);

@@ -20,7 +20,12 @@ public sealed class InputBar
         lock (_lock)
         {
             if (_bar is { } b && (b.Width != width || b.Height != height)) _bar = null;
-            if (Find(bgra, width, height, stride) is { } found) { _bar = (width, height, found.Top, found.From, found.To); _missed = 0; }
+            if (Find(bgra, width, height, stride) is { } found) 
+            {
+                // the same bar over another scene can seem a row or two higher
+                if (_bar is not { } old || Math.Abs(old.Top - found.Top) > 4) _bar = (width, height, found.Top, found.From, found.To);
+                _missed = 0;
+            }
             // the bubble may be missing while somebody types, or for a moment in front of something bright
             else if (_bar is { } known)
             {

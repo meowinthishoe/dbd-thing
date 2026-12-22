@@ -427,8 +427,9 @@ internal sealed class Engine : IDisposable
         var (shot, changed) = await Task.Run(() =>
         {
             var s = Shot.Take(area);
-            s = s?.Top(_inputBar.ChatRows(s.Bgra, s.Width, s.Height, s.Stride));       // what the player types is neither looked at nor sent
-            return (s, s is not null && _watch.Look(GrayImage.FromBgraMin(s.Bgra, s.Width, s.Height, s.Stride)));
+            if (s is null) return (s, false);
+            var rows = _inputBar.ChatRows(s.Bgra, s.Width, s.Height, s.Stride);        // what the player types is neither looked at nor sent
+            return (s.Top(rows), _watch.Look(GrayImage.FromBgraMin(s.Bgra, s.Width, s.Height, s.Stride), rows));
         });
         if (!Settings.ChatOn || Settings.ChatArea != marked) return;        // switched off or marked anew while the picture was taken
         if (_trouble is not null) ChatStatus?.Invoke(Light.Trouble, _trouble);

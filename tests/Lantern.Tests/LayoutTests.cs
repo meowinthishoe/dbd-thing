@@ -59,6 +59,29 @@ public class LayoutTests
         Assert.Equal(new PixelRect(256, 720, 512, 360), a.On(new PixelRect(0, 0, 2560, 1440)));
     }
 
+    [Theory]
+    [InlineData("""{"DailyLimit":300,"Service":"gemini"}""", 450)]
+    [InlineData("""{"DailyLimit":300,"Service":"claude"}""", 300)]
+    [InlineData("""{"DailyLimit":200,"Service":"gemini"}""", 200)]
+    [InlineData("""{"DailyLimit":1000,"Service":"gemini"}""", 1000)]
+    public void The_old_daily_limit_is_raised_once_unless_it_was_chosen(string stored, int expected)
+    {
+        Assert.Equal(450, new Settings().DailyLimit);
+        var path = Path.Combine(Path.GetTempPath(), "lantern-test-" + Guid.NewGuid(), "settings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try
+        {
+            File.WriteAllText(path, stored);
+            var s = Settings.Load(path);
+            Assert.Equal(expected, s.DailyLimit);
+            s.DailyLimit = 300;                                                  // now it is a choice
+            s.Service = "gemini";
+            s.Save(path);
+            Assert.Equal(300, Settings.Load(path).DailyLimit);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
     [Fact]
     public void Settings_round_trip_and_damage()
     {

@@ -9,28 +9,32 @@ public sealed class ChatWatch
 {
     private const int StrokeLevel = 90;              // of the relief picture
     private const int Steady = 2;                    // looks a line has to stay where it is
-    private const int Remember = 4;                  // sent pictures
+    private const int Certain = 3;                   // looks in a row that must find something new: a flash of light is not a message
+    private const int Remember = 8;                  // sent pictures
 
     private readonly List<Strokes> _before = [];
     private readonly List<Strokes> _sent = [];
     private Strokes? _now;
+    private int _new;
     private readonly Lock _lock = new();             // looks happen beside the window's thread, which may start over meanwhile
 
     public bool HasText { get; private set; }
 
+    /// <param name="rows">Only lines above this row count. The picture stays whole, so another height does not make everything new.</param>
     /// <returns>True once a line that was not sent yet stands still.</returns>
-    public bool Look(GrayImage gray)
+    public bool Look(GrayImage gray, int rows = int.MaxValue)
     {
         lock (_lock)
         {
             var relief = gray.Relief(10, 2.0);
             if (_now is not null && (_now.Width != gray.Width || _now.Height != gray.Height)) Reset();
             _now = new Strokes(relief, StrokeLevel);
-            var lines = TextLines.Find(relief, StrokeLevel).Where(l => _before.Count >= Steady && _before.All(b => b.Has(_now, l, 0))).ToList();
+            var lines = TextLines.Find(relief, StrokeLevel).Where(l => l.Bottom < rows && _before.Count >= Steady && _before.All(b => b.Has(_now, l, 0))).ToList();
             _before.Add(_now);
             if (_before.Count > Steady) _before.RemoveAt(0);
             HasText = lines.Count > 0;
-            return HasText && !_sent.Any(s => s.HasAll(_now, lines));
+            _new = HasText && !_sent.Any(s => s.HasAll(_now, lines)) ? _new + 1 : 0;
+            return _new >= Certain;
         }
     }
 
@@ -40,6 +44,7 @@ public sealed class ChatWatch
         lock (_lock)
         {
             if (_now is null) return;
+            _new = 0;
             _sent.Add(_now);
             if (_sent.Count > Remember) _sent.RemoveAt(0);
         }
@@ -54,6 +59,7 @@ public sealed class ChatWatch
         {
             _before.Clear();
             _sent.Clear();
+            _new = 0;
             _now = null;
             HasText = false;
         }

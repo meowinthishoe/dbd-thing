@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.3 - 2026-12-22
+
+- Chat: the same messages are no longer sent again when the light in the scene changes or the edge of the typing bar seems to move. Only a new line sends a picture.
+- Chat: the daily limit is now 450 requests instead of 300, inside the 500 of Gemini's free plan. A limit you chose yourself stays as it is, and so does the limit for Claude.
+
 ## 0.13.2 - 2026-12-22
 
 - Chat: the bar with "Enter text..." is recognised and left out, whatever the language of the game. What you type there no longer triggers a picture and is not sent.

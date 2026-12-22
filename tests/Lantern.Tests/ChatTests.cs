@@ -311,6 +311,46 @@ public class ChatTests
         Assert.Equal(BarHeight, Rows(bar, gone));
     }
 
+    [Fact]
+    public void The_same_chat_is_sent_once_however_the_light_flickers()
+    {
+        string[] chat = ["Joined Match", "Ana: hello everyone", "Bo: have a good day"];
+        foreach (var light in new[] { 40, 90, 150 })
+        {
+            var bar = new InputBar();
+            var w = new ChatWatch();
+            int Looks(int looks, params string[] lines)
+            {
+                var n = 0;
+                for (var i = 0; i < looks; i++)
+                {
+                    var p = Panel(1, (int)(light * (1 + 0.25 * Math.Sin(i * 0.7))), "Enter text...", true, lines);
+                    if (!w.Look(GrayImage.FromBgraMin(p, BarWidth, BarHeight, BarWidth * 4), Rows(bar, p))) continue;
+                    n++;
+                    w.MarkSent();
+                }
+                return n;
+            }
+            Assert.Equal(1, Looks(60, chat));
+            Assert.Equal(1, Looks(8, [.. chat, "Bo: gg"]));                   // and a new one still goes out soon
+            Assert.Equal(0, Looks(30, [.. chat, "Bo: gg"]));
+        }
+    }
+
+    [Fact]
+    public void What_is_typed_and_where_the_bar_begins_do_not_make_the_chat_new()
+    {
+        static GrayImage Gray(string typed) => GrayImage.FromBgraMin(Panel(1, 90, typed, true, "Ana: hello everyone"), BarWidth, BarHeight, BarWidth * 4);
+        var w = new ChatWatch();
+        var sent = 0;
+        void Look(string typed, int rows) { if (w.Look(Gray(typed), rows)) { sent++; w.MarkSent(); } }
+        for (var i = 0; i < 6; i++) Look("Enter text...", BarTop);
+        Assert.Equal(1, sent);
+        for (var i = 0; i < 20; i++) Look("Enter text...", BarTop - i % 3);
+        for (var i = 0; i < 6; i++) Look("hello this is what I type", BarTop);
+        Assert.Equal(1, sent);
+    }
+
     // --- new lines of text, on drawn pictures -------------------------------------------------------
 
     private static readonly SKTypeface Letters = SKTypeface.FromFamilyName("sans-serif") ?? SKTypeface.Default;
