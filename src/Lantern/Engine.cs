@@ -20,6 +20,8 @@ internal sealed class Engine : IDisposable
     private readonly TextReader _reader = new();
     private readonly MapOverlay _mapOverlay = new();
     private readonly ChatOverlay _chatOverlay = new();
+    private readonly DuelOverlay _duelOverlay = new();
+    private readonly DispatcherTimer _duelClock = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private MapWindow? _mapWindow;
     private readonly ChatWatch _watch = new();
     private readonly InputBar _inputBar = new();
@@ -65,6 +67,7 @@ internal sealed class Engine : IDisposable
         Budget.Restore(Settings.UsedDay, Settings.UsedCount);
         _backup = new BackupModel(Budget);
         _http = GuardedHandler.CreateClient(Log);
+        _duelClock.Tick += (_, _) => ShowDuel();
     }
 
     public HttpClient Http => _http;
@@ -350,6 +353,10 @@ internal sealed class Engine : IDisposable
         if (preview && (game?.InFront != true || InMenu) && _previewUntil != default)
             _ = Task.Delay(8200).ContinueWith(_ => _ui.BeginInvoke(() => { if (DateTime.Now >= _previewUntil) Place(GameWindow.Find()); }), TaskScheduler.Default);
 
+        if (Settings.DuelOn && (game?.InFront == true || DateTime.Now < _duelPreview))
+            _duelOverlay.ShowAt(OverlayPlacement.Duel(game?.Bounds ?? PrimaryScreen(), Settings.DuelPlace, Settings.DuelSize, DuelBoard.Aspect));
+        else if (_duelOverlay.IsVisible) _duelOverlay.Hide();
+
         if (!_chatHidden && _chatOverlay.HasLines && Settings.ChatArea.IsUsable && game?.InFront == true)
             _chatOverlay.ShowAt(OverlayPlacement.Chat(game.Bounds, Settings.ChatArea.On(game.Bounds)));
         else if (_chatOverlay.IsVisible) _chatOverlay.Hide();
@@ -359,6 +366,38 @@ internal sealed class Engine : IDisposable
     {
         var b = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? default;
         return new PixelRect(b.X, b.Y, b.Width, b.Height);
+    }
+
+    // ---------------------------------------------------------------- 1v1
+
+    private DateTime _duelPreview;
+
+    public Duel Duel { get; } = new();
+    /// <summary>Something else to show, many times a second while a clock runs.</summary>
+    public event Action? DuelShown;
+
+    /// <summary>One of its keys or buttons. Without the 1v1 switched on nothing happens.</summary>
+    public void ChangeDuel(Action<Duel> what)
+    {
+        if (!Settings.DuelOn) return;
+        what(Duel);
+        _duelClock.IsEnabled = Duel.Running;                    // a clock that stands costs nothing
+        ShowDuel();
+    }
+
+    /// <summary>After a change in the settings: shown for a few seconds even without the game, to try size and place.</summary>
+    public void RefreshDuel(bool preview)
+    {
+        if (!Settings.DuelOn) { Duel.Clear(); _duelClock.Stop(); }
+        _duelPreview = preview ? DateTime.Now.AddSeconds(8) : default;     // the next look after that hides it
+        ShowDuel();
+        Place(GameWindow.Find());
+    }
+
+    private void ShowDuel()
+    {
+        _duelOverlay.Board.Show(Duel, Settings.DuelNameA, Settings.DuelNameB);
+        DuelShown?.Invoke();
     }
 
     // ---------------------------------------------------------------- lobby
@@ -551,6 +590,8 @@ internal sealed class Engine : IDisposable
         LeaveLobby();
         _leaving.Wait(TimeSpan.FromSeconds(2));                 // so the others see at once that this player left
         Save();
+        _duelClock.Stop();
+        _duelOverlay.Close();
         _mapOverlay.Close();
         _chatOverlay.Close();
         if (_mapWindow is { } window) { _mapWindow = null; window.Close(); }

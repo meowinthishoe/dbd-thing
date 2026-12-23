@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0 - 2026-12-23
+
+- New: clocks for 1v1s, on their own page. Both players run once, the longer run wins the round, and the score counts by itself. F1 starts and stops, F2 changes the player, F3 clears the clocks.
+- The clocks sit at the top of the game, with the names of both players. Place, size and keys can be changed.
+- They are off until you switch them on, and only then are their keys taken from the game.
+
 ## 0.14.2 - 2026-12-23
 
 - Chat: the game's line about a player who left no longer shows up as a message from that player. 0.14.0 missed it when the service took the name for the writer. The translation of the name is still shown.

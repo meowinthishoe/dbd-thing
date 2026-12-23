@@ -85,7 +85,7 @@ internal static class SelfTest
             var sent = Shot.Take(new PixelRect(0, 0, 520, 200)) ?? throw new InvalidOperationException("no picture of the screen");
             main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0, 0));
             Need(main.PictureCard.IsVisible && main.PictureView.Source is not null, "last picture sent");
-            string[] names = ["home", "maps", "lobby", "chat", "settings", "safety", "updates"];
+            string[] names = ["home", "maps", "lobby", "chat", "1v1", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
@@ -222,6 +222,49 @@ internal static class SelfTest
                 await Until(() => main.Engine.CurrentMap is null, 15, "map did not go away in the " + where);
                 if (menu != button) menu.Visibility = Visibility.Collapsed;
             }
+        });
+
+        await Check("1v1 clocks", async () =>
+        {
+            var engine = main.Engine;
+            DuelOverlay? Clocks() => Application.Current.Windows.OfType<DuelOverlay>().FirstOrDefault(w => w.IsVisible);
+            var other = new WindowInteropHelper(new Window());
+            other.EnsureHandle();
+            bool Free(string keys)
+            {
+                var k = Shortcut.Parse(keys)!;
+                if (!Native.RegisterHotKey(other.Handle, 9, k.Modifiers, k.Code)) return false;
+                Native.UnregisterHotKey(other.Handle, 9);
+                return true;
+            }
+            void Switch(bool on) { main.DuelOnBox.IsChecked = on; main.DuelClicked(main, new RoutedEventArgs()); }
+
+            string[] keys = [engine.Settings.DuelKeys, engine.Settings.DuelSwitchKeys, engine.Settings.DuelClearKeys];
+            engine.ChangeDuel(d => d.StartOrStop());
+            Need(!engine.Duel.Running && Clocks() is null && keys.All(Free), "off, and yet there");
+            Switch(on: true);
+            Need(!keys.Any(Free), "the keys are not taken: " + main.DuelKeysState.Text);
+            await Until(() => Clocks() is not null, 5, "not shown over the game");
+            var h = new WindowInteropHelper(Clocks()!).Handle;
+            var ex = Native.GetWindowLongPtrW(h, Native.ExStyle);
+            Need((ex & Native.ExTransparent) != 0 && (ex & Native.ExNoActivate) != 0, "must let clicks through");
+            engine.ChangeDuel(d => d.StartOrStop());
+            await Task.Delay(1200);
+            var cost = await Cost(4);
+            engine.ChangeDuel(d => d.StartOrStop());
+            Need(engine.Duel.Time(0) > TimeSpan.FromSeconds(5) && engine.Duel is { Turn: 1, Running: false }, "first run: " + engine.Duel.Time(0));
+            engine.ChangeDuel(d => d.StartOrStop());
+            await Task.Delay(700);
+            File.WriteAllBytes(Path.Combine(folder, "1v1-overlay.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            engine.ChangeDuel(d => d.StartOrStop());
+            Need(engine.Duel.Score(0) == 1 && engine.Duel.Score(1) == 0, "score");
+            main.ShowPage(4);
+            await Task.Delay(300);
+            Save(main.Root, Path.Combine(folder, "1v1-played.png"));
+            main.ShowPage(0);
+            Switch(on: false);
+            Need(Clocks() is null && keys.All(Free), "switched off, and yet there");
+            return "shown, counted, gone; while a clock runs: " + cost;
         });
 
         await Check("nothing went online", () =>

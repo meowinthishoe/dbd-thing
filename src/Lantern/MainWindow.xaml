@@ -19,6 +19,7 @@
           <ListBoxItem Content="Maps" Padding="12,9"/>
           <ListBoxItem Content="Lobby" Padding="12,9"/>
           <ListBoxItem Content="Chat" Padding="12,9"/>
+          <ListBoxItem Content="1v1" Padding="12,9"/>
           <ListBoxItem Content="Settings" Padding="12,9"/>
           <ListBoxItem Content="Safety" Padding="12,9"/>
           <ListBoxItem Content="Updates" Padding="12,9"/>
@@ -201,6 +202,65 @@
         </StackPanel>
       </ScrollViewer>
 
+      <!-- 1v1 -->
+      <ScrollViewer x:Name="DuelPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel>
+          <TextBlock Text="1v1" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Two clocks for 1v1s. Each player runs once as survivor, and the longer run wins the round. You start and stop them yourself: Lantern reads nothing from the game for this."/>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <CheckBox x:Name="DuelOnBox" Content="Show the clocks over the game" Click="DuelClicked" Margin="0,0,0,12"/>
+              <Border x:Name="DuelHost" Height="86" HorizontalAlignment="Left" Margin="0,0,0,14"/>
+              <WrapPanel x:Name="DuelButtons">
+                <Button x:Name="DuelStartButton" Style="{StaticResource Main}" MinWidth="110" Click="DuelStartClicked" Margin="0,0,8,8"/>
+                <Button Content="Other player" Click="DuelSwitchClicked" Margin="0,0,8,8"/>
+                <Button Content="Clear clocks" Click="DuelClearClicked" Margin="0,0,8,8"/>
+                <Button Content="Clear score" Click="DuelScoreClicked" Margin="0,0,8,8"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Players" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+              <Grid HorizontalAlignment="Left">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <TextBox x:Name="DuelNameABox" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 1"/>
+                <Button Grid.Column="1" Content="+1" Tag="0" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 1"/>
+                <Button Grid.Column="2" Content="−1" Tag="0-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 1"/>
+                <TextBox x:Name="DuelNameBBox" Grid.Row="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 2"/>
+                <Button Grid.Row="1" Grid.Column="1" Content="+1" Tag="1" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 2"/>
+                <Button Grid.Row="1" Grid.Column="2" Content="−1" Tag="1-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 2"/>
+              </Grid>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Text="The names stay on this PC. The score counts by itself; correct it here when a clock was stopped at the wrong moment."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Keys" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="Start or stop" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="DuelKeysButton" Grid.Row="0" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: start or stop"/>
+                <TextBlock Grid.Row="1" Text="Other player" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="DuelSwitchKeysButton" Grid.Row="1" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: other player"/>
+                <TextBlock Grid.Row="2" Text="Clear both clocks" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="DuelClearKeysButton" Grid.Row="2" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: clear both clocks"/>
+              </Grid>
+              <TextBlock x:Name="DuelKeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,8"/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Text="Stopping moves on to the other player, and after both runs the start key begins the next round. If you started the wrong clock, the key for the other player moves it over. While this is on, the game does not get these keys."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <WrapPanel>
+              <StackPanel Margin="0,0,20,0"><TextBlock Text="Place" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="DuelPlaceBox" Width="160" SelectionChanged="DuelPlaced"><ComboBoxItem Content="Top left" Tag="TopLeft"/><ComboBoxItem Content="Top middle" Tag="TopMiddle"/><ComboBoxItem Content="Top right" Tag="TopRight"/></ComboBox></StackPanel>
+              <StackPanel Width="190"><TextBlock x:Name="DuelSizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="DuelSizeSlider" Minimum="5" Maximum="16" ValueChanged="DuelSized"/></StackPanel>
+            </WrapPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
       <!-- Settings -->
       <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
@@ -267,13 +327,13 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window".</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window" when chat translation and the 1v1 clocks are off.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it never does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows; other keys only reach it when you type into its own window.<LineBreak/>Ask for administrator rights, start with Windows unless you switch that on, or run any program except its own update, and that only when you click.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its shortcuts are reported by Windows; other keys only reach it when you type into its own window.<LineBreak/>Ask for administrator rights, start with Windows unless you switch that on, or run any program except its own update, and that only when you click.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">

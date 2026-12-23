@@ -46,7 +46,7 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
-    // --- Three shortcuts that Windows itself reports (no key logging: other keys are never seen) ---
+    // --- The shortcuts that Windows itself reports (no key logging: other keys are never seen) ---
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

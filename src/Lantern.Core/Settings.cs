@@ -35,6 +35,16 @@ public sealed class Settings
     public string SearchKeys { get; set; } = UsualSearchKeys;
     public const string UsualMapKeys = "Ctrl+Alt+M", UsualChatKeys = "Ctrl+Alt+T", UsualSearchKeys = "Ctrl+Alt+F";
 
+    // 1v1
+    public bool DuelOn { get; set; }                           // only then are its keys taken from other programs
+    public string DuelNameA { get; set; } = "";
+    public string DuelNameB { get; set; } = "";
+    public string DuelPlace { get; set; } = "TopMiddle";       // TopLeft | TopMiddle | TopRight
+    public int DuelSize { get; set; } = 8;                     // percent of the game's height
+    public string DuelKeys { get; set; } = "F1";
+    public string DuelSwitchKeys { get; set; } = "F2";
+    public string DuelClearKeys { get; set; } = "F3";
+
     // Lobby
     public string PlayerName { get; set; } = "";
 
@@ -117,10 +127,32 @@ public sealed class Settings
         ChatKeys = Shortcut.Parse(ChatKeys)?.ToString() ?? UsualChatKeys;
         SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;
         if (MapKeys == ChatKeys || MapKeys == SearchKeys || ChatKeys == SearchKeys) (MapKeys, ChatKeys, SearchKeys) = (UsualMapKeys, UsualChatKeys, UsualSearchKeys);
+        CheckDuel();
         GeminiKey ??= "";
         ClaudeKey ??= "";
         GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? GeminiTranslator.DefaultModel : GeminiModel;
         ClaudeModel = string.IsNullOrWhiteSpace(ClaudeModel) ? ClaudeTranslator.DefaultModel : ClaudeModel;
         return this;
+    }
+
+    private void CheckDuel()
+    {
+        DuelNameA = Lobby.CleanName(DuelNameA);
+        DuelNameB = Lobby.CleanName(DuelNameB);
+        if (DuelPlace is not ("TopLeft" or "TopMiddle" or "TopRight")) DuelPlace = "TopMiddle";
+        DuelSize = Math.Clamp(DuelSize, 5, 16);
+        // somebody may have picked F1 for the map long before there was a 1v1
+        var used = new List<string> { MapKeys, ChatKeys, SearchKeys };
+        DuelKeys = Free(DuelKeys);
+        DuelSwitchKeys = Free(DuelSwitchKeys);
+        DuelClearKeys = Free(DuelClearKeys);
+
+        string Free(string keys)
+        {
+            var good = Shortcut.Parse(keys)?.ToString();
+            if (good is null || used.Contains(good)) good = Enumerable.Range(1, 11).Select(n => "F" + n).First(k => !used.Contains(k));
+            used.Add(good);
+            return good;
+        }
     }
 }

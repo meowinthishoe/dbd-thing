@@ -143,6 +143,58 @@ internal sealed class ChatOverlay : OverlayWindow
     }
 }
 
+/// <summary>The two clocks of a 1v1 with the score between them. Drawn on the 1v1 page and over the game.</summary>
+internal sealed class DuelBoard : Viewbox
+{
+    private const double Side = 170, Middle = 84, Tall = 64;
+    public const double Aspect = (2 * Side + Middle) / Tall;
+
+    private readonly TextBlock[] _names = [Line(15), Line(15)], _times = [Line(30), Line(30)];
+    private readonly TextBlock _score = Line(24);
+
+    public DuelBoard()
+    {
+        Stretch = Stretch.Uniform;
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Player(0));
+        row.Children.Add(new Grid { Width = Middle, Children = { _score } });
+        row.Children.Add(Player(1));
+        Child = new Border { Height = Tall, Background = new SolidColorBrush(Color.FromArgb(200, 16, 18, 22)), CornerRadius = new CornerRadius(8), Child = row };
+
+        StackPanel Player(int p) => new() { Width = Side, VerticalAlignment = VerticalAlignment.Center, Children = { _names[p], _times[p] } };
+    }
+
+    private static TextBlock Line(double size) => new()
+    {
+        FontSize = size, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0, 6, 0),
+    };
+
+    public void Show(Duel duel, string nameA, string nameB)
+    {
+        for (var p = 0; p < 2; p++)
+        {
+            var name = p == 0 ? nameA : nameB;
+            _names[p].Text = name.Length > 0 ? name : $"Player {p + 1}";
+            _names[p].Foreground = !duel.Finished && duel.Turn == p ? Look.Amber : Brushes.LightGray;       // whose run it is
+            _times[p].Text = Duel.Text(duel.Time(p));
+            _times[p].Foreground = duel.Ahead(p) ? Look.Good : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
+        }
+        _score.Text = $"{duel.Score(0)} : {duel.Score(1)}";
+    }
+}
+
+internal sealed class DuelOverlay : OverlayWindow
+{
+    public DuelBoard Board { get; } = new();
+
+    public DuelOverlay()
+    {
+        Title = "Lantern 1v1";
+        Content = Board;
+    }
+}
+
 /// <summary>The map in a normal window, for a second screen: then nothing at all is drawn over the game.</summary>
 internal sealed class MapWindow : Window
 {

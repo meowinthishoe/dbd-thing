@@ -50,8 +50,9 @@ public sealed record PlayerRow(string Id, string Name, string Role, Visibility C
 
 public partial class MainWindow : Window
 {
-    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3;
+    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3, DuelKey = 4, DuelSwitchKey = 5, DuelClearKey = 6;
     private readonly PlacePad _pad = new();
+    private readonly DuelBoard _board = new();
     private readonly Engine _engine;
     private readonly ObservableCollection<MessageRow> _messages = [];
     private readonly ObservableCollection<string> _net = [];
@@ -73,6 +74,7 @@ public partial class MainWindow : Window
         LanguageBox.ItemsSource = Settings.Languages;
         MapList.ItemsSource = _shown;
         PadHost.Child = _pad;
+        DuelHost.Child = _board;
         _pad.Moved += PadMoved;
         VersionText.Text = "Version " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "");
         Fill();
@@ -98,6 +100,7 @@ public partial class MainWindow : Window
         _engine.Message += Add;
         _engine.PictureSent += ShowPicture;
         _engine.LobbyChanged += ShowLobby;
+        _engine.DuelShown += ShowDuel;
         _engine.Log.Added += e => Dispatcher.BeginInvoke(() =>
         {
             NoNet.Visibility = Visibility.Collapsed;
@@ -131,37 +134,55 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- shortcuts
 
-    private (int Id, Button Button, string Keys)[] Shortcuts =>
-        [(MapKey, MapKeysButton, _engine.Settings.MapKeys), (ChatKey, ChatKeysButton, _engine.Settings.ChatKeys), (SearchKeyId, SearchKeysButton, _engine.Settings.SearchKeys)];
+    /// <param name="Used">The keys of the 1v1 are left to the game while it is off.</param>
+    private sealed record KeyFor(int Id, Button Button, string Keys, Action<string> Set, bool Used = true);
+
+    private KeyFor[] Shortcuts
+    {
+        get
+        {
+            var s = _engine.Settings;
+            return
+            [
+                new(MapKey, MapKeysButton, s.MapKeys, k => s.MapKeys = k), new(ChatKey, ChatKeysButton, s.ChatKeys, k => s.ChatKeys = k),
+                new(SearchKeyId, SearchKeysButton, s.SearchKeys, k => s.SearchKeys = k),
+                new(DuelKey, DuelKeysButton, s.DuelKeys, k => s.DuelKeys = k, s.DuelOn), new(DuelSwitchKey, DuelSwitchKeysButton, s.DuelSwitchKeys, k => s.DuelSwitchKeys = k, s.DuelOn),
+                new(DuelClearKey, DuelClearKeysButton, s.DuelClearKeys, k => s.DuelClearKeys = k, s.DuelOn),
+            ];
+        }
+    }
 
     private Button? _newKeys;                                   // waits for its keys to be pressed
 
-    /// <summary>Asks Windows for the three shortcuts and shows them everywhere.</summary>
+    /// <summary>Asks Windows for the shortcuts and shows them everywhere.</summary>
     /// <returns>The ones another program has.</returns>
     private List<string> UseKeys()
     {
         DropKeys();
         var h = new WindowInteropHelper(this).Handle;
         var taken = new List<string>();
-        foreach (var (id, button, keys) in Shortcuts)
+        foreach (var k in Shortcuts)
         {
-            button.Content = keys;
-            var s = Shortcut.Parse(keys);
-            if (h != 0 && (s is null || !Native.RegisterHotKey(h, id, s.Modifiers | Native.ModNoRepeat, s.Code))) taken.Add(keys);
+            k.Button.Content = k.Keys;
+            var s = Shortcut.Parse(k.Keys);
+            if (h != 0 && k.Used && (s is null || !Native.RegisterHotKey(h, k.Id, s.Modifiers | Native.ModNoRepeat, s.Code))) taken.Add(k.Keys);
         }
         MapKeysHint.Text = _engine.Settings.MapKeys;
         ChatKeysHint.Text = _engine.Settings.ChatKeys;
         SearchHint.Text = $"Search: a few letters of the map or realm, then Enter  ({_engine.Settings.SearchKeys})";
-        KeysNote.Text = taken.Count == 0 ? "" : $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Pick other keys on the Settings page.";
+        KeysNote.Text = taken.Count == 0 ? "" : $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Pick other keys on the {(taken.Any(DuelHas) ? "1v1" : "Settings")} page.";
         KeysNote.Visibility = taken.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         KeysState.Text = "They work while you play. Click one to change it.";
+        DuelKeysState.Text = taken.Any(DuelHas) ? KeysNote.Text : "They work while the clocks are switched on. Click one to change it.";
         return taken;
+
+        bool DuelHas(string keys) => keys == _engine.Settings.DuelKeys || keys == _engine.Settings.DuelSwitchKeys || keys == _engine.Settings.DuelClearKeys;
     }
 
     private void DropKeys()
     {
         var h = new WindowInteropHelper(this).Handle;
-        if (h != 0) foreach (var (id, _, _) in Shortcuts) Native.UnregisterHotKey(h, id);
+        if (h != 0) foreach (var k in Shortcuts) Native.UnregisterHotKey(h, k.Id);
     }
 
     private void KeysClicked(object sender, RoutedEventArgs e)
@@ -170,7 +191,7 @@ public partial class MainWindow : Window
         _newKeys = (Button)sender;
         _newKeys.Focus();
         _newKeys.Content = "Press the new keys…";
-        KeysState.Text = "Esc keeps the ones you have.";
+        KeysState.Text = DuelKeysState.Text = "Esc keeps the ones you have.";
         DropKeys();                                             // or the old ones would do their work instead of arriving here
     }
 
@@ -186,7 +207,7 @@ public partial class MainWindow : Window
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
         if (key == Key.Escape) { _newKeys = null; UseKeys(); return; }
         var held = e.KeyboardDevice.Modifiers;
-        KeysState.Text = NewKeys(_newKeys, Shortcut.From(held.HasFlag(ModifierKeys.Control), held.HasFlag(ModifierKeys.Alt), held.HasFlag(ModifierKeys.Shift),
+        KeysState.Text = DuelKeysState.Text = NewKeys(_newKeys, Shortcut.From(held.HasFlag(ModifierKeys.Control), held.HasFlag(ModifierKeys.Alt), held.HasFlag(ModifierKeys.Shift),
             key is >= Key.D0 and <= Key.D9 ? ((char)('0' + (key - Key.D0))).ToString() : key.ToString()));
     }
 
@@ -196,23 +217,18 @@ public partial class MainWindow : Window
         if (wanted is null) return "Use a letter or a digit with two of Ctrl, Alt and Shift, or F1 to F11.";
         var keys = wanted.ToString();
         if (Shortcuts.Any(s => s.Button != button && s.Keys == keys)) return $"{keys} is used for something else here. Press other ones.";
-        var before = Shortcuts.Single(s => s.Button == button).Keys;
-        Set(keys);
+        var mine = Shortcuts.Single(s => s.Button == button);
+        var before = mine.Keys;
+        mine.Set(keys);
         _newKeys = null;
         if (UseKeys().Contains(keys))
         {
-            Set(before);
+            mine.Set(before);
             UseKeys();
             return $"Another program uses {keys}. Still {before}.";
         }
         _engine.Save();
-        return $"{keys} works from now on.";
-
-        void Set(string to)
-        {
-            var s = _engine.Settings;
-            if (button == MapKeysButton) s.MapKeys = to; else if (button == ChatKeysButton) s.ChatKeys = to; else s.SearchKeys = to;
-        }
+        return mine.Used ? $"{keys} works from now on." : $"{keys} works once the clocks are switched on.";
     }
 
     private nint Hook(nint window, int message, nint w, nint l, ref bool handled)
@@ -221,6 +237,9 @@ public partial class MainWindow : Window
         if (w == MapKey) _engine.ToggleMap();
         if (w == ChatKey) _engine.ToggleChat();
         if (w == SearchKeyId) OpenSearch();
+        if (w == DuelKey) _engine.ChangeDuel(d => d.StartOrStop());
+        if (w == DuelSwitchKey) _engine.ChangeDuel(d => d.Switch());
+        if (w == DuelClearKey) _engine.ChangeDuel(d => d.Clear());
         handled = true;
         return 0;
     }
@@ -280,7 +299,7 @@ public partial class MainWindow : Window
     internal void ShowPage(int page)
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
-        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, SettingsPage, SafetyPage, UpdatesPage];
+        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, SettingsPage, SafetyPage, UpdatesPage];
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -337,6 +356,13 @@ public partial class MainWindow : Window
         LimitSlider.Value = s.DailyLimit;
         LanguageBox.SelectedItem = s.Language;
         FillModels(null);
+        DuelOnBox.IsChecked = s.DuelOn;
+        DuelNameABox.Text = s.DuelNameA;
+        DuelNameBBox.Text = s.DuelNameB;
+        Pick(DuelPlaceBox, s.DuelPlace);
+        DuelSizeSlider.Value = s.DuelSize;
+        _engine.RefreshDuel(preview: false);
+        ShowDuel();
     }
 
     private string PlaceTag()
@@ -687,7 +713,7 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         if (s.SeenVersion != Current.ToString())
         {
-            if (_engine.HadSettings) ShowPage(6);               // updated: here is what changed
+            if (_engine.HadSettings) ShowPage(7);               // updated: here is what changed
             s.SeenVersion = Current.ToString();
             _engine.Save();
         }
@@ -742,7 +768,7 @@ public partial class MainWindow : Window
         finally { CheckButton.IsEnabled = true; }
     }
 
-    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(6);
+    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(7);
 
     private async void UpdateClicked(object sender, RoutedEventArgs e)
     {
@@ -767,6 +793,62 @@ public partial class MainWindow : Window
     }
 
     private void ReleasePageClicked(object sender, RoutedEventArgs e) => OpenInBrowser(Updater.Page);
+
+    // ---------------------------------------------------------------- 1v1 page
+
+    private void ShowDuel()
+    {
+        var (s, d) = (_engine.Settings, _engine.Duel);
+        _board.Show(d, s.DuelNameA, s.DuelNameB);
+        DuelButtons.IsEnabled = s.DuelOn;
+        DuelStartButton.Content = d.Running ? "Stop" : d.Finished ? "Next round" : "Start";
+        DuelSizeText.Text = $"Size: {s.DuelSize}% of the screen";
+    }
+
+    internal void DuelClicked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _engine.Settings.DuelOn = DuelOnBox.IsChecked == true;
+        _engine.Save();
+        UseKeys();                                              // takes them, or gives them back to the game
+        _engine.RefreshDuel(preview: true);
+    }
+
+    private void DuelStartClicked(object sender, RoutedEventArgs e) => _engine.ChangeDuel(d => d.StartOrStop());
+    private void DuelSwitchClicked(object sender, RoutedEventArgs e) => _engine.ChangeDuel(d => d.Switch());
+    private void DuelClearClicked(object sender, RoutedEventArgs e) => _engine.ChangeDuel(d => d.Clear());
+    private void DuelScoreClicked(object sender, RoutedEventArgs e) => _engine.ChangeDuel(d => d.ClearScore());
+
+    private void DuelPointClicked(object sender, RoutedEventArgs e)
+    {
+        var tag = (string)((Button)sender).Tag;                 // the player, and a minus for one less
+        _engine.ChangeDuel(d => d.Correct(tag[0] - '0', tag.Length > 1 ? -1 : 1));
+    }
+
+    private void DuelNamed(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        _engine.Settings.DuelNameA = Lobby.CleanName(DuelNameABox.Text);
+        _engine.Settings.DuelNameB = Lobby.CleanName(DuelNameBBox.Text);
+        _engine.RefreshDuel(preview: true);
+        _engine.SaveSoon();
+    }
+
+    private void DuelPlaced(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || e.AddedItems.Count == 0) return;
+        _engine.Settings.DuelPlace = Picked(DuelPlaceBox);
+        _engine.RefreshDuel(preview: true);
+        _engine.Save();
+    }
+
+    private void DuelSized(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        _engine.Settings.DuelSize = (int)DuelSizeSlider.Value;
+        _engine.RefreshDuel(preview: true);
+        _engine.SaveSoon();
+    }
 
     // ---------------------------------------------------------------- lobby page
 

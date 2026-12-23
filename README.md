@@ -1,10 +1,11 @@
 # Lantern
 
-A small Windows helper for Dead by Daylight. It does three things:
+A small Windows helper for Dead by Daylight. It does four things:
 
 - **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the lobby or the main menu. All maps from [hens333.com/callouts](https://hens333.com/callouts/) (58 in December 2026), each in classic and dark. New maps are picked up from there once a day, or with **Check for new maps**.
 - **Lobby.** Up to 4 friends see the same map. One person creates the lobby and sends the invite code; whoever finds or clicks the map first sets it for everyone.
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
+- **1v1 clocks.** Two clocks and a score at the top of the game, off until you switch them on. You start and stop them with a key; nothing is read from the game for it.
 
 You can also find a map by typing a few letters and pressing Enter, and drag the overlay anywhere, resize it, turn it or make it see-through.
 
@@ -23,8 +24,15 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 | Ctrl+Alt+M | show or hide the map, also one that waits for the match |
 | Ctrl+Alt+F | open the map search |
 | Ctrl+Alt+T | show or hide the translations |
+| F1 | 1v1: start or stop the clock |
+| F2 | 1v1: the other player |
+| F3 | 1v1: clear both clocks |
 
-You can pick other keys on the **Settings** page.
+You can pick other keys on the **Settings** page, and for the 1v1 on its own page. The three 1v1 keys are only taken from the game while the clocks are switched on.
+
+## 1v1
+
+Both players run once as survivor, and the longer run wins the round. F1 starts the clock of the first player and stops it, then does the same for the second. The time of the second turns green once it is ahead. After that the score counts up by itself, and F1 begins the next round. F2 changes whose turn it is, also to do a run again. A wrong score is corrected on the **1v1** page.
 
 ## Is it safe?
 
@@ -34,7 +42,7 @@ You can pick other keys on the **Settings** page.
 
 **What nobody can promise.** Behaviour doesn't publish a list of allowed tools, so no third-party program is 100% ban-proof, this one included. Two things lower the risk further:
 
-- **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation is off too, nothing is drawn over the game.
+- **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation and the 1v1 clocks are off too, nothing is drawn over the game.
 - You can switch off automatic map reading and pick maps by hand. If chat translation is off too, the screen is never read.
 
 **What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic, only the new lines and only when one shows up in it, and only while the bar you type in ("Enter text...") is on the screen: Lantern recognises it by its shape, also just below the marked box, and cuts it off first. Nothing is sent during a match, in the main menu or on other screens. The Home page counts the pictures sent today and shows the last one (kept in memory only), and the Safety page lists every connection. When the Gemini model you picked is busy, the same picture goes to a second Gemini model with the same key; if you pay for your key, that one can cost more. On Gemini's free plan Google may use what you send to improve its products.

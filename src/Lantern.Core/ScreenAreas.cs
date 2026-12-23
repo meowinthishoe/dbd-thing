@@ -62,6 +62,18 @@ public static class OverlayPlacement
             Math.Max(1, (int)w), Math.Max(1, (int)turned));
     }
 
+    /// <summary>The clocks of a 1v1, at the top where nothing is read.</summary>
+    public static PixelRect Duel(PixelRect game, string place, int sizePercent, double aspect)
+    {
+        var margin = game.Height / 60;
+        double h = Math.Max(40, game.Height * Math.Clamp(sizePercent, 3, 30) / 100.0), w = h * aspect;
+        var shrink = Math.Min(1, (game.Width - 2 * margin) / w);
+        (w, h) = (w * shrink, h * shrink);
+        var room = game.Width - 2 * margin - w;
+        var x = place switch { "TopLeft" => 0, "TopRight" => room, _ => room / 2 };
+        return new PixelRect(game.X + margin + (int)Math.Round(x), game.Y + margin, Math.Max(1, (int)w), Math.Max(1, (int)h));
+    }
+
     /// <summary>What automatic reading would lose behind the picture: the overlay is part of what a screen copy sees.</summary>
     public static (bool Name, bool Menu) Covers(PixelRect map, PixelRect game) =>
         (Overlap(map, NameText(game)), Overlap(map, Area.MenuButton.On(game)));
