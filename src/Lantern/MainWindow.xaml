@@ -112,6 +112,7 @@
           </Expander>
         </StackPanel>
         <ListBox x:Name="MapList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="MapPicked" PreviewMouseLeftButtonDown="MapClicked">
+          <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}"><Setter Property="Visibility" Value="{Binding Fits}"/></Style></ListBox.ItemContainerStyle>
           <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
           <ListBox.ItemTemplate><DataTemplate>
             <StackPanel Width="142" Margin="2,4">

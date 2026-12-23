@@ -351,6 +351,30 @@ public class ChatTests
         Assert.Equal("Gemini found no messages in it, only the name of a player.", ChatNotes.Picture("Gemini", 0, 1));
     }
 
+    [Fact]
+    public void A_player_who_leaves_is_a_name_and_not_a_message()
+    {
+        static ChatMessage[] Read(string player, string original, string translation, string names = "") =>
+            [.. ChatPrompt.Parse($$"""{"messages":[{"player":"{{player}}","original":"{{original}}","language":"Chinese","foreign":true,"translation":"{{translation}}"}],"names":[{{names}}]}""")];
+
+        // a name that reads like a sentence
+        var m = Assert.Single(Read("", "你是要逼死我吗 left", "are you trying to drive me to death left"));
+        Assert.True(m.IsName);
+        Assert.Equal(("你是要逼死我吗", "are you trying to drive me to death"), (m.Original, m.Translation));
+        Assert.Equal("猫", Assert.Single(Read("", "猫 joined the lobby", "cat has joined")).Original);
+
+        // "left" stays when it is in the name
+        m = Assert.Single(Read("", "猫 left left", "cat left left"));
+        Assert.Equal(("猫 left", "cat left"), (m.Original, m.Translation));
+        Assert.Equal("cat left", Assert.Single(Read("", "猫 left left", "cat left left", """{"name":"猫 left","language":"Chinese","translation":"cat left"}""")).Translation);
+
+        Assert.Empty(Read("", "That Bill left", "That Bill left"));                     // nothing to translate in it
+        Assert.Empty(Read("", "猫 left", "猫 ist gegangen"));                            // better nothing than a wrong name
+        m = Assert.Single(Read("Ana", "他 left", "he left"));                           // said by a player: a message like any other
+        Assert.Equal((false, "he left"), (m.IsName, m.Translation));
+        Assert.Contains("'left'", ChatPrompt.Task("English"));
+    }
+
     // --- the bar for typing, on drawn pictures ------------------------------------------------------
 
     private const int BarWidth = 360, BarHeight = 270, BarTop = 222;

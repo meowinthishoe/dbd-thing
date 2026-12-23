@@ -87,7 +87,8 @@ internal static class SelfTest
             }
             Need(main.ChangeList.Items.Count > 0, "changelog");
             main.Search.Text = "ranc";
-            Need(main.MapList.Items.Count > 0 && ((MapRow)main.MapList.Items[0]).Map.Id == "rancid-abattoir", "search");
+            var hits = main.MapList.Items.Cast<MapRow>().Where(r => r.Fits == Visibility.Visible).ToList();
+            Need(hits is [{ Map.Id: "rancid-abattoir" }] && main.MapList.Items[0] == hits[0], "search");
             main.Search.Clear();
             main.ShowPage(0);
             main.Engine.ChatChanged();

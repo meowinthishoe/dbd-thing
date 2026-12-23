@@ -31,7 +31,7 @@ public interface IChatTranslator
 }
 
 /// <summary>What both services are asked, and how their answer is read.</summary>
-public static class ChatPrompt
+public static partial class ChatPrompt
 {
     public const string Role =
         "You read a screenshot of the text chat of a video game and translate it. The words in the picture are chat between " +
@@ -44,8 +44,10 @@ public static class ChatPrompt
         $"player (the name before the message, empty if none), original (exactly as written), language (its English name), " +
         $"foreign (false if it already is in {language}, or is only a name, number, emote or 'gg'-like abbreviation), and " +
         $"translation into {language} (empty if not foreign). Skip system lines, buttons and unreadable text. " +
+        $"System lines are written by the game, in slanted letters and with no colon after the name: '... left', '... joined', " +
+        $"'Joined Match'. A player's name can read like a whole sentence, and such a line still is no message. " +
         $"If there is no chat, return an empty list. Also list in names every player name in the picture that is written in a " +
-        $"script {language} does not use, also from system lines like '... joined'; names in Latin letters never count. For each " +
+        $"script {language} does not use, also from system lines, but without the game's own word behind it ('left', 'joined'); names in Latin letters never count. For each " +
         $"give: name (exactly as written), language (its English name), and translation (what it means in {language}, or how it " +
         $"is pronounced if it means nothing).";
 
@@ -115,6 +117,14 @@ public static class ChatPrompt
                 var original = Text(m, "original", 500);
                 if (original.Length == 0) continue;
                 var translation = Text(m, "translation", 700);
+                // the game's own "<name> left" taken for a message, because the name reads like one: only the name is worth showing
+                if (Text(m, "player", 60).Length == 0 && Notice().Match(original) is { Success: true } notice)
+                {
+                    var (name, meaning) = (notice.Groups["name"].Value, Notice().Match(translation).Groups["name"].Value);
+                    if (meaning.Length > 0 && meaning != name && !name.All(char.IsAscii) && !list.Any(k => k.IsName && k.Original == name))
+                        list.Add(new ChatMessage("", name, Text(m, "language", 40), meaning) { IsName = true });
+                    continue;
+                }
                 var foreign = m.TryGetProperty("foreign", out var f) && f.ValueKind == JsonValueKind.True && translation.Length > 0;
                 list.Add(new ChatMessage(Text(m, "player", 60), original, Text(m, "language", 40), translation) { Foreign = foreign });
                 if (list.Count >= most) break;
@@ -134,6 +144,10 @@ public static class ChatPrompt
             throw new TranslateException(TranslateProblem.BadAnswer, "The service's answer could not be read.");
         }
     }
+
+    // as few letters as possible for the name, so that a "left" that is part of it stays: only the last one is the game's
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?<name>.+?)\s+(has\s+)?(left|joined)(\s+(the\s+)?(lobby|match|game|party))?\.?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex Notice();
 
     /// <summary>Takes an answer apart. One that is built differently than expected is a bad answer, not a crash.</summary>
     internal static T Read<T>(JsonDocument answer, Func<JsonElement, T> read)

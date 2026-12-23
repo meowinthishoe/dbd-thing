@@ -18,6 +18,7 @@ public sealed record MessageRow(string Player, string Shown, string Detail);
 public sealed class MapRow(MapInfo map, string? path, DateTime written) : INotifyPropertyChanged
 {
     private bool _tried;
+    private Visibility _fits;
 
     public MapInfo Map => map;
     public string? Path => path;
@@ -27,6 +28,13 @@ public sealed class MapRow(MapInfo map, string? path, DateTime written) : INotif
     public BitmapSource? Picture { get; private set; }
     public bool Waits => path is not null && !_tried;
     public Visibility Missing => Picture is null && !Waits ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Collapsed while the search looks for something else. Hiding a row is much quicker than making it anew.</summary>
+    public Visibility Fits
+    {
+        get => _fits;
+        internal set { if (_fits != value) { _fits = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Fits))); } }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -57,6 +65,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Icon = Look.Icon;
         _engine = new Engine(Dispatcher, home);
+        if (Spots.CanReturn(_engine.Settings.MainSpot)) WindowStartupLocation = WindowStartupLocation.Manual;      // else it is put in the middle after all
         _tray = new Tray(Reveal, _engine.ToggleMap, Quit);
         Messages.ItemsSource = _messages;
         NetList.ItemsSource = _net;
@@ -534,7 +543,8 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- maps page
 
     private readonly Dictionary<string, MapRow> _rows = [];     // of all maps, by their id
-    private readonly ObservableCollection<MapRow> _shown = [];  // those that fit the search
+    private readonly ObservableCollection<MapRow> _shown = [];  // the same: first those that fit the search, best first
+    private int _found;                                         // how many do
     private bool _arranging;
     private CancellationTokenSource _thumbnails = new();
 
@@ -560,8 +570,13 @@ public partial class MainWindow : Window
 
     private void ShowFound()
     {
+        var found = MapSearch.Find(Search.Text).Select(m => _rows.GetValueOrDefault(m.Id)).OfType<MapRow>().ToList();
+        var others = _rows.Values.Except(found).ToList();
+        foreach (var r in found) r.Fits = Visibility.Visible;
+        foreach (var r in others) r.Fits = Visibility.Collapsed;
+        _found = found.Count;
         _arranging = true;                                      // a row that goes is not a click on another one
-        try { _shown.Like([.. MapSearch.Find(Search.Text).Select(m => _rows.GetValueOrDefault(m.Id)).OfType<MapRow>()]); }
+        try { _shown.Like([.. found, .. others]); }
         finally { _arranging = false; }
     }
 
@@ -573,7 +588,7 @@ public partial class MainWindow : Window
         _thumbnails = new CancellationTokenSource();
         var stop = _thumbnails.Token;
         var height = (int)Math.Ceiling(122 * VisualTreeHelper.GetDpi(this).DpiScaleY);
-        var wanted = _shown.Concat(_rows.Values.Except(_shown)).Where(r => r.Waits).ToList();
+        var wanted = _shown.Where(r => r.Waits).ToList();
         if (wanted.Count == 0) return;
         _ = Task.Run(() => Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(wanted, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering), new ParallelOptions { MaxDegreeOfParallelism = 2 }, row =>
         {
@@ -626,13 +641,13 @@ public partial class MainWindow : Window
         SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_loading) return;
         if (_rows.Count == 0) ListMaps(); else ShowFound();
-        if (_shown.Count > 0) MapList.ScrollIntoView(_shown[0]);
+        if (_found > 0) MapList.ScrollIntoView(_shown[0]);
     }
 
     private void SearchKey(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Escape) { Search.Clear(); e.Handled = true; }
-        if (e.Key == System.Windows.Input.Key.Enter && Search.Text.Trim().Length > 0 && MapList.Items.Count > 0)
+        if (e.Key == System.Windows.Input.Key.Enter && Search.Text.Trim().Length > 0 && _found > 0)
         {
             MapList.SelectedIndex = -1;
             MapList.SelectedIndex = 0;                          // the best match

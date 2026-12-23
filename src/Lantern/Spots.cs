@@ -7,11 +7,13 @@ namespace Lantern;
 /// <summary>Puts Lantern's own windows back where they were left, in pixels, so that screens with different scaling do no harm.</summary>
 internal static class Spots
 {
+    public static bool CanReturn(WindowSpot? spot) => spot is not null && spot.CanBeReached(System.Windows.Forms.Screen.AllScreens.Select(s => Pixels(s.WorkingArea)));
+
     /// <summary>For a window that has its handle but was not shown yet.</summary>
     public static bool Return(Window window, WindowSpot? spot)
     {
-        if (spot is null || !spot.CanBeReached(System.Windows.Forms.Screen.AllScreens.Select(s => Pixels(s.WorkingArea)))) return false;
-        Native.Move(new WindowInteropHelper(window).Handle, spot.Rect);
+        if (!CanReturn(spot)) return false;
+        Native.Move(new WindowInteropHelper(window).Handle, spot!.Rect);
         return true;
     }
 

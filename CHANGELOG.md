@@ -6,6 +6,7 @@
 - Less memory: looking at the screen no longer leaves megabytes behind each time, pictures are only loaded as big as they are shown, and a hidden or minimized window gives back what it does not need.
 - Lantern draws its windows without the graphics card, which is left to the game.
 - The Maps page opens at once and fills in its small pictures a moment later. Typing into the search no longer reads from the disk.
+- Chat: when a player leaves or joins and their name reads like a sentence, only the name is translated. The game's "left" is no longer shown as if it belonged to it.
 - New: the three shortcuts can be changed on the Settings page.
 - New: Lantern and the map's own window open where you left them, also on a second screen.
 - The callout picture over the game is sharper, because it is made smaller with more care.
