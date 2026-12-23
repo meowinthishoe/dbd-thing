@@ -375,6 +375,44 @@ public class ChatTests
         Assert.Contains("'left'", ChatPrompt.Task("English"));
     }
 
+    /// <summary>The name can stand in the player's place, too, and the game's word alone or behind the name.</summary>
+    [Theory]
+    [InlineData("燃烧精血也得活下去", "燃烧精血也得活下去 left", "燃烧精血也得活下去 left")]          // as seen in a lobby
+    [InlineData("燃烧精血也得活下去", "left", "燃烧精血也得活下去 left")]
+    [InlineData("燃烧精血也得活下去", "left", "left")]
+    [InlineData("燃烧精血也得活下去", "燃烧精血也得活下去", "燃烧精血也得活下去 left")]
+    [InlineData("燃烧精血也得活下去", "燃烧精血也得活下去left", "Gotta survive left")]
+    [InlineData("", "燃烧精血也得活下去left", "Gotta survive left")]
+    [InlineData("", "燃烧精血也得活下去", "Gotta survive")]
+    [InlineData("", "Joined Match", "Spiel beigetreten")]
+    public void The_games_own_line_never_comes_after_a_players_name(string player, string original, string translation)
+    {
+        var answer = $$"""{"messages":[{"player":"{{player}}","original":"{{original}}","language":"Chinese","foreign":true,"translation":"{{translation}}"}],"names":[{"name":"燃烧精血也得活下去","language":"Chinese","translation":"Gotta survive"}]}""";
+        var m = Assert.Single(ChatPrompt.Parse(answer));
+        Assert.Equal((true, "燃烧精血也得活下去", "Gotta survive"), (m.IsName, m.Original, m.Translation));
+    }
+
+    [Fact]
+    public void Only_the_games_own_lines_are_taken_out()
+    {
+        static ChatMessage[] Read(string player, string original, string translation) =>
+            [.. ChatPrompt.Parse($$"""{"messages":[{"player":"{{player}}","original":"{{original}}","language":"Chinese","foreign":true,"translation":"{{translation}}"}],"names":[]}""")];
+
+        // the name was not listed, but the line says what it means
+        var m = Assert.Single(Read("猫", "猫 left", "cat left"));
+        Assert.Equal((true, "猫", "cat"), (m.IsName, m.Original, m.Translation));
+        Assert.Equal(("猫", "cat"), (Read("猫", "left", "cat left")[0].Original, Read("猫", "left", "cat left")[0].Translation));
+
+        // players talk about others who left, also when the names are much alike or have no letters
+        Assert.False(Assert.Single(Read("玩家1", "玩家2 left", "player 2 left")).IsName);
+        Assert.False(Assert.Single(Read("★", "☆ left", "star left")).IsName);
+        Assert.False(Assert.Single(Read("猫", "他 left 了", "he left")).IsName);
+
+        // what is the same as before is no translation
+        Assert.False(Assert.Single(Read("猫", "他走了", "他走了")).Foreign);
+        Assert.True(Assert.Single(Read("猫", "他走了", "he is gone")).Foreign);
+    }
+
     // --- the bar for typing, on drawn pictures ------------------------------------------------------
 
     private const int BarWidth = 360, BarHeight = 270, BarTop = 222;

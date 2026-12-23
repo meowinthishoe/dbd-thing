@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.2 - 2026-12-23
+
+- Chat: the game's line about a player who left no longer shows up as a message from that player. 0.14.0 missed it when the service took the name for the writer. The translation of the name is still shown.
+- Chat: a "translation" that is the same as the original is not shown over the game any more.
+
 ## 0.14.1 - 2026-12-23
 
 - Updates: when GitHub refuses the check or the download, Lantern now says why and when to try again, instead of "GitHub does not answer right now". After a short hiccup on GitHub's side it asks once more by itself.

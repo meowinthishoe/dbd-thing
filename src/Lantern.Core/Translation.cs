@@ -117,16 +117,17 @@ public static partial class ChatPrompt
                 var original = Text(m, "original", 500);
                 if (original.Length == 0) continue;
                 var translation = Text(m, "translation", 700);
-                // the game's own "<name> left" taken for a message, because the name reads like one: only the name is worth showing
-                if (Text(m, "player", 60).Length == 0 && Notice().Match(original) is { Success: true } notice)
+                var player = Text(m, "player", 60);
+                // the game's own "<name> left" taken for a message, with the name in front of it or in the player's place: only the name is worth showing
+                if (Notice(player, original, list) is { } name)
                 {
-                    var (name, meaning) = (notice.Groups["name"].Value, Notice().Match(translation).Groups["name"].Value);
-                    if (meaning.Length > 0 && meaning != name && !name.All(char.IsAscii) && !list.Any(k => k.IsName && k.Original == name))
+                    var meaning = NoticeLine().Match(translation).Groups["name"].Value;
+                    if (meaning.Length > 0 && !Alike(meaning, name) && !name.All(char.IsAscii) && !list.Any(k => k.IsName && k.Original == name))
                         list.Add(new ChatMessage("", name, Text(m, "language", 40), meaning) { IsName = true });
                     continue;
                 }
-                var foreign = m.TryGetProperty("foreign", out var f) && f.ValueKind == JsonValueKind.True && translation.Length > 0;
-                list.Add(new ChatMessage(Text(m, "player", 60), original, Text(m, "language", 40), translation) { Foreign = foreign });
+                var foreign = m.TryGetProperty("foreign", out var f) && f.ValueKind == JsonValueKind.True && translation.Length > 0 && !Alike(translation, original);
+                list.Add(new ChatMessage(player, original, Text(m, "language", 40), translation) { Foreign = foreign });
                 if (list.Count >= most) break;
             }
             return list;
@@ -145,9 +146,29 @@ public static partial class ChatPrompt
         }
     }
 
-    // as few letters as possible for the name, so that a "left" that is part of it stays: only the last one is the game's
-    [System.Text.RegularExpressions.GeneratedRegex(@"^(?<name>.+?)\s+(has\s+)?(left|joined)(\s+(the\s+)?(lobby|match|game|party))?\.?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
-    private static partial System.Text.RegularExpressions.Regex Notice();
+    /// <summary>Whose coming or going the line tells of; null when it is a message, which can also be about somebody else who left.</summary>
+    /// <param name="read">What was read before, with the names of the players.</param>
+    private static string? Notice(string player, string original, List<ChatMessage> read)
+    {
+        if (NoticeWord().IsMatch(original)) return player;                      // "left" alone: the name went to the player's place
+        var line = NoticeLine().Match(original);
+        var name = line.Success ? line.Groups["name"].Value : original;
+        var own = player.Length > 0 ? Alike(name, player) : line.Success || read.Any(k => k.IsName && k.Original == name);
+        return own ? name : null;
+    }
+
+    private static bool Alike(string a, string b) => a == b || NameText.Key(a) is { Length: > 0 } key && key == NameText.Key(b);
+
+    private const string Word = @"(has\s+)?(left|joined)(\s+(the\s+)?(lobby|match|game|party))?\.?$";
+    private const System.Text.RegularExpressions.RegexOptions AnyCase = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
+
+    // as few letters as possible for the name, so that a "left" that is part of it stays: only the last one is the game's.
+    // The blank before it can get lost behind letters of another script.
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?<name>.+?)(\s+|(?<=[^\x00-\x7F]))" + Word, AnyCase)]
+    private static partial System.Text.RegularExpressions.Regex NoticeLine();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^" + Word, AnyCase)]
+    private static partial System.Text.RegularExpressions.Regex NoticeWord();
 
     /// <summary>Takes an answer apart. One that is built differently than expected is a bad answer, not a crash.</summary>
     internal static T Read<T>(JsonDocument answer, Func<JsonElement, T> read)
