@@ -63,8 +63,16 @@ internal static class SelfTest
             await Until(() => main.MapList.Items.Count == MapCatalog.All.Count && main.MapList.Items.Cast<MapRow>().All(r => !r.Waits), 20, "small pictures are missing");
             Need(main.MapList.Items.Cast<MapRow>().Single(r => r.Picture is null).Map.Id == "the-game", "a map without its small picture");
             var typed = new List<double>();
+            var parts = new Dictionary<string, (double Own, double All)>();
             for (var i = 0; i < 5; i++)
-                foreach (var text in new[] { "r", "ra", "ran", "" }) { typed.Add(Took(() => main.Search.Text = text)); await Task.Delay(50); }
+                foreach (var text in new[] { "r", "ra", "ran", "" })
+                {
+                    var own = 0.0;
+                    typed.Add(Took(() => { var w = System.Diagnostics.Stopwatch.StartNew(); main.Search.Text = text; own = w.Elapsed.TotalMilliseconds; }));
+                    if (i > 0) parts[text] = (parts.GetValueOrDefault(text).Own + own / 4, parts.GetValueOrDefault(text).All + typed[^1] / 4);
+                    await Task.Delay(50);
+                }
+            results["parts of typing"] = "ok: " + string.Join("; ", parts.Select(p => $"'{p.Key}' {p.Value.Own:F1} of {p.Value.All:F1} ms, {main.Fitting(p.Key)} maps"));
             main.ShowPage(0);
             return $"opens in {open:F0} ms, a typed letter takes {typed.Average():F1} ms (at most {typed.Max():F0}); {Memory()}";
         });
@@ -135,8 +143,12 @@ internal static class SelfTest
             results["cost during a match"] = "ok: " + await Cost(12);
             Need(main.Engine.CurrentMap is not null && overlay.IsVisible, "stays later in the match");
             game.WindowState = WindowState.Minimized;
+            var gone = System.Diagnostics.Stopwatch.StartNew();
+            await Until(() => !overlay.IsVisible, 10, "minimized: the overlay stays");
+            results["overlay goes with a minimized game"] = $"ok: after {gone.ElapsedMilliseconds} ms";
             await Task.Delay(2500);
-            Need(!overlay.IsVisible && main.Engine.Where == Scene.Kind.Match, "minimized: nothing is drawn, but it is still a match");
+            Need(main.Engine.Where == Scene.Kind.Match, $"minimized: it is still a match, not {main.Engine.Where}; {main.MapState.Text}");
+            Need(!overlay.IsVisible, "minimized: the overlay comes back");
             game.WindowState = WindowState.Normal;
             await Until(() => overlay.IsVisible, 5, "overlay did not come back with the game");
             button.Visibility = Visibility.Visible;

@@ -65,7 +65,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         Icon = Look.Icon;
         _engine = new Engine(Dispatcher, home);
-        if (Spots.CanReturn(_engine.Settings.MainSpot)) WindowStartupLocation = WindowStartupLocation.Manual;      // else it is put in the middle after all
+        _left = _engine.Settings.MainSpot;
+        if (Spots.CanReturn(_left)) WindowStartupLocation = WindowStartupLocation.Manual;      // else it is put in the middle after all
         _tray = new Tray(Reveal, _engine.ToggleMap, Quit);
         Messages.ItemsSource = _messages;
         NetList.ItemsSource = _net;
@@ -112,14 +113,18 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e);
         var h = new WindowInteropHelper(this).Handle;
         HwndSource.FromHwnd(h)!.AddHook(Hook);
-        if (Spots.Return(this, _engine.Settings.MainSpot) && _engine.Settings.MainSpot!.Full) WindowState = WindowState.Maximized;
+        if (Spots.Return(this, _left) && _left!.Full) WindowState = WindowState.Maximized;
+        _placed = true;
         UseKeys();
         _engine.Start();
     }
 
+    private readonly WindowSpot? _left;                         // where it was the last time
+    private bool _placed;                                       // before that it only moves because it is being made
+
     private void KeepSpot()
     {
-        if (_quitting || Spots.Of(this) is not { } spot || spot == _engine.Settings.MainSpot) return;
+        if (_quitting || !_placed || Spots.Of(this) is not { } spot || spot == _engine.Settings.MainSpot) return;
         _engine.Settings.MainSpot = spot;
         _engine.SaveSoon();
     }
@@ -567,6 +572,8 @@ public partial class MainWindow : Window
         if (_download is null) DownloadButton.Content = classic + dark == 0 ? "Download all clocks" : "Check for new maps";
         AgainButton.Visibility = classic + dark == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    internal int Fitting(string text) => MapSearch.Find(text).Count;
 
     private void ShowFound()
     {
