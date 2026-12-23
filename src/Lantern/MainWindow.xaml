@@ -380,7 +380,7 @@
                 <Button x:Name="UpdateButton" Style="{StaticResource Main}" Click="UpdateClicked" Margin="0,0,8,8" Visibility="Collapsed"/>
                 <Button x:Name="CheckButton" Content="Check now" Click="CheckUpdateClicked" Margin="0,0,8,8"/>
                 <Button Content="Release page" Click="ReleasePageClicked" Margin="0,0,20,8"/>
-                <CheckBox x:Name="LookBoxUpdates" Content="Check when Lantern starts" Click="SettingClicked" Margin="0,0,0,8"/>
+                <CheckBox x:Name="LookBoxUpdates" Content="Check when Lantern opens" Click="SettingClicked" Margin="0,0,0,8"/>
               </WrapPanel>
               <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0" Text="Nothing is installed without your click. The download is compared with the fingerprint GitHub states for it and only started when it matches."/>
             </StackPanel>

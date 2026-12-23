@@ -68,7 +68,7 @@ public partial class MainWindow : Window
         _engine = new Engine(Dispatcher, home);
         _left = _engine.Settings.MainSpot;
         if (Spots.CanReturn(_left)) WindowStartupLocation = WindowStartupLocation.Manual;      // else it is put in the middle after all
-        _tray = new Tray(Reveal, _engine.ToggleMap, Quit);
+        _tray = new Tray(Opened, _engine.ToggleMap, Quit);
         Messages.ItemsSource = _messages;
         NetList.ItemsSource = _net;
         LanguageBox.ItemsSource = Settings.Languages;
@@ -265,6 +265,13 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         ShowTray();
+    }
+
+    /// <summary>The user opens Lantern while it already runs. To them that is a start like any other, so an update is looked for.</summary>
+    internal async void Opened()
+    {
+        Reveal();
+        await LookForUpdate(TimeSpan.FromMinutes(10));          // GitHub allows 60 questions an hour, shared by everybody behind one address
     }
 
     internal void LetClose() => _quitting = true;
@@ -799,14 +806,25 @@ public partial class MainWindow : Window
 
     private readonly System.Windows.Threading.DispatcherTimer _hourly = new() { Interval = TimeSpan.FromHours(1) };
     private DateTime _updateLooked;
+    private bool _looking;
 
     private async Task DailyLook()
     {
         if (_quitting) return;
         var now = DateTime.UtcNow;
+        var update = LookForUpdate(TimeSpan.FromHours(23));     // at the same time: the pictures can take minutes
         var none = CalloutLibrary.Styles.Any(style => _engine.Library.Count(style) == 0);
         if (none || (_engine.Settings.LookForMaps && now - _engine.Library.Index.Checked > TimeSpan.FromHours(23))) await Download(everything: false, quiet: !none);
-        if (_engine.Settings.LookForUpdates && now - _updateLooked > TimeSpan.FromHours(23) && await Check(quiet: true)) _updateLooked = now;      // no connection yet: again in an hour
+        await update;
+    }
+
+    /// <summary>By itself, unless switched off or GitHub has answered within this time.</summary>
+    private async Task LookForUpdate(TimeSpan since)
+    {
+        if (_quitting || _looking || !_engine.Settings.LookForUpdates || DateTime.UtcNow - _updateLooked <= since) return;
+        _looking = true;
+        try { if (await Check(quiet: true)) _updateLooked = DateTime.UtcNow; }      // no connection yet: again in an hour, or when opened
+        finally { _looking = false; }
     }
 
     private void FillChangelog()

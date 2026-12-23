@@ -58,7 +58,7 @@ On the **Settings** page you can let Lantern start with Windows (also hidden), k
 
 ## Updates
 
-When Lantern opens, it asks GitHub whether there is a newer release and shows a button if so. Nothing is installed until you press it. The download is compared with the fingerprint GitHub states for the file and only started when it matches. You can switch the check off on the **Updates** page, which also has the changelog.
+When Lantern opens, also from its icon next to the clock, it asks GitHub whether there is a newer release and shows a button if so. Nothing is installed until you press it. The download is compared with the fingerprint GitHub states for the file and only started when it matches. You can switch the check off on the **Updates** page, which also has the changelog.
 
 The fingerprint protects against a damaged or swapped download. It can't protect against someone who takes over this GitHub account, so keep two-factor sign-in on.
 

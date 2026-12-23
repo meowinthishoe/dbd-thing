@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.1 - 2026-12-23
+
+- Updates: Lantern now also looks for a new version when you open it while it is still running next to the clock. Before, that could take up to a day.
+- Updates: the check at the start no longer waits until the callout pictures are loaded.
+
 ## 0.15.0 - 2026-12-23
 
 - New: write a reply in another language. Ctrl+Alt+R brings Lantern to the front, you type in your language, and Enter copies the translation for you to paste into the chat. The language is the one of the last message, and Lantern shows what the translation says in your own language.

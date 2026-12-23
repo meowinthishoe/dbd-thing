@@ -33,7 +33,7 @@ public partial class App : Application
         MainWindow = window;
         // one failed click must not end the program in the middle of a match; what went wrong is noted in errors.txt
         DispatcherUnhandledException += (_, x) => { window.Engine.Trace(x.Exception); x.Handled = true; };
-        ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(window.Reveal), null, Timeout.Infinite, executeOnlyOnce: false);
+        ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(window.Opened), null, Timeout.Infinite, executeOnlyOnce: false);
         if (hidden) window.StartHidden(); else window.Show();
         window.AfterStart();
     }
