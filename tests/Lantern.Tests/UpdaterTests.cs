@@ -87,6 +87,36 @@ public class UpdaterTests : IDisposable
     [InlineData("""{"tag_name":"v1.0.0","assets":[{"id":7,"name":"Other.exe","size":5,"digest":"sha256:00"}]}""")]
     public void Odd_answers_give_a_plain_message(string json) => Assert.Throws<UpdateException>(() => Updater.Read(Encoding.UTF8.GetBytes(json)));
 
+    [Theory]
+    [InlineData(403, "0", 25 * 60, null, "Try again in 25 min")]
+    [InlineData(403, "0", -5, null, "Try again in 1 min")]
+    [InlineData(429, null, null, 90, "Try again in 2 min")]
+    [InlineData(403, "12", null, null, "error 403")]
+    [InlineData(502, null, null, null, "error 502")]
+    public void A_refusal_says_why(int code, string? left, int? reset, int? retry, string expected)
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_798_000_000);
+        using var r = new HttpResponseMessage((HttpStatusCode)code);
+        if (left is not null) r.Headers.Add("x-ratelimit-remaining", left);
+        if (reset is { } s) r.Headers.Add("x-ratelimit-reset", (now.ToUnixTimeSeconds() + s).ToString());
+        if (retry is { } w) r.Headers.RetryAfter = new(TimeSpan.FromSeconds(w));
+        Assert.Contains(expected, Updater.Reason(r, now));
+    }
+
+    [Theory]
+    [InlineData(503, 1, 2, true)]                       // a hiccup: asked once more
+    [InlineData(503, 9, 2, false)]
+    [InlineData(403, 9, 1, false)]                      // asking again would only make it worse
+    public async Task Only_a_hiccup_is_asked_again(int code, int times, int asked, bool found)
+    {
+        var n = 0;
+        var server = new Server(_ => n++ < times ? new((HttpStatusCode)code) : new(HttpStatusCode.OK) { Content = new StringContent(Release("v1.0.0", "Lantern-Setup-1.0.0.exe", Hash)) });
+        var updater = new Updater(new HttpClient(new GuardedHandler(new NetLog(), server)), new Version(0, 9, 0)) { Pause = TimeSpan.Zero };
+        if (found) Assert.NotNull(await updater.CheckAsync(default));
+        else await Assert.ThrowsAsync<UpdateException>(() => updater.CheckAsync(default));
+        Assert.Equal(asked, server.Seen.Count);
+    }
+
     [Fact]
     public void Changelog_names_the_version_being_built()
     {

@@ -31,9 +31,17 @@ public sealed partial class Updater(HttpClient http, Version current)
         limit.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            using var response = await GetAsync($"https://{GuardedHandler.Releases}/repos/{Repository}/releases/latest", "application/vnd.github+json", limit.Token).ConfigureAwait(false);
+            const string latest = $"https://{GuardedHandler.Releases}/repos/{Repository}/releases/latest";
+            var response = await GetAsync(latest, "application/vnd.github+json", limit.Token).ConfigureAwait(false);
+            if ((int)response.StatusCode >= 500)                // a hiccup over there is often gone a moment later
+            {
+                response.Dispose();
+                await Task.Delay(Pause, limit.Token).ConfigureAwait(false);
+                response = await GetAsync(latest, "application/vnd.github+json", limit.Token).ConfigureAwait(false);
+            }
+            using var answer = response;
             if (response.StatusCode == HttpStatusCode.NotFound) throw new UpdateException("No release was found.");
-            if (!response.IsSuccessStatusCode) throw new UpdateException("GitHub does not answer right now. Try again later.");
+            if (!response.IsSuccessStatusCode) throw new UpdateException(Reason(response, DateTimeOffset.Now));
             using var stream = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
             var text = new MemoryStream();
             await CopyAsync(stream, text, LongestAnswer, null, limit.Token).ConfigureAwait(false);
@@ -44,6 +52,25 @@ public sealed partial class Updater(HttpClient http, Version current)
         {
             throw new UpdateException("No connection to GitHub.");
         }
+    }
+
+    internal TimeSpan Pause { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Why GitHub said no, and what helps.</summary>
+    internal static string Reason(HttpResponseMessage response, DateTimeOffset now)
+    {
+        string? Header(string name) => response.Headers.TryGetValues(name, out var v) ? v.FirstOrDefault() : null;
+        var code = (int)response.StatusCode;
+        if (code is 403 or 429 && (code == 429 || Header("x-ratelimit-remaining") == "0" || response.Headers.RetryAfter is not null))
+        {
+            // 60 an hour without an account, for everybody who shares the address: a VPN, a dormitory, some providers
+            var minutes = response.Headers.RetryAfter?.Delta?.TotalMinutes
+                ?? (long.TryParse(Header("x-ratelimit-reset"), out var at) && at is > 0 and < 100_000_000_000 ? (DateTimeOffset.FromUnixTimeSeconds(at) - now).TotalMinutes : 60);
+            var wait = Math.Clamp((int)Math.Ceiling(minutes), 1, 60);
+            return $"GitHub has had too many requests from your internet address, which others may share (a VPN, for example). Try again in {wait} min, or get the setup from the release page.";
+        }
+        return code >= 500 ? $"GitHub has a problem of its own right now (error {code}). Try again later, or get the setup from the release page."
+            : $"GitHub refused the request (error {code}). Get the setup from the release page instead.";
     }
 
     internal static Update Read(byte[] json)
@@ -83,6 +110,7 @@ public sealed partial class Updater(HttpClient http, Version current)
             Directory.CreateDirectory(folder);
             using var first = await GetAsync($"https://{GuardedHandler.Releases}/repos/{Repository}/releases/assets/{update.AssetId}", "application/octet-stream", limit.Token).ConfigureAwait(false);
             // GitHub answers with the address of its file store. The guard refuses any other place.
+            if ((int)first.StatusCode >= 400) throw new UpdateException(Reason(first, DateTimeOffset.Now));
             if (first.StatusCode != HttpStatusCode.Found || first.Headers.Location is not { IsAbsoluteUri: true } place) throw new UpdateException("The download is not available.");
             using var response = await GetAsync(place.AbsoluteUri, null, limit.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) throw new UpdateException("The download is not available.");

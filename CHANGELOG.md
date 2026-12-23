@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1 - 2026-12-23
+
+- Updates: when GitHub refuses the check or the download, Lantern now says why and when to try again, instead of "GitHub does not answer right now". After a short hiccup on GitHub's side it asks once more by itself.
+
 ## 0.14.0 - 2026-12-23
 
 - Lighter during a match: Lantern reads much less of the screen once the match is under way, and still watches the corner that shows the end of it at every look.
