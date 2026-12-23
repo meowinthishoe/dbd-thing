@@ -44,12 +44,29 @@ internal static class SelfTest
             foreach (var (id, colour) in new[] { ("coal-tower", SKColors.MediumPurple), ("dead-sands", SKColors.SandyBrown), ("rancid-abattoir", SKColors.SeaGreen) })
                 foreach (var style in CalloutLibrary.Styles)
                     new CalloutLibrary(Path.Combine(data, "callouts"), PictureConverter.ToPng).Save(style, MapCatalog.ById(id)!, Drawing(colour));
+            // as many as there really are, so that the costs below are real ones; one map stays without
+            var classic = Path.Combine(data, "callouts", "classic");
+            foreach (var m in MapCatalog.All)
+                if (m.Id is not ("the-game" or "coal-tower-ii") && !File.Exists(Path.Combine(classic, m.Id + ".png")))
+                    File.Copy(Path.Combine(classic, "dead-sands.png"), Path.Combine(classic, m.Id + ".png"));
             main = new MainWindow(data);
             main.Show();
             await Task.Delay(1500);
             return main.VersionText.Text;
         });
         if (main is null) return Done();
+
+        await Check("cost of the maps page", async () =>
+        {
+            double Took(Action what) { var w = System.Diagnostics.Stopwatch.StartNew(); what(); main.UpdateLayout(); return w.Elapsed.TotalMilliseconds; }
+            var open = Took(() => main.ShowPage(1));
+            await Task.Delay(3000);
+            var typed = new List<double>();
+            for (var i = 0; i < 5; i++)
+                foreach (var text in new[] { "r", "ra", "ran", "" }) { typed.Add(Took(() => main.Search.Text = text)); await Task.Delay(50); }
+            main.ShowPage(0);
+            return $"opens in {open:F0} ms, a typed letter takes {typed.Average():F1} ms (at most {typed.Max():F0}); {Memory()}";
+        });
 
         await Check("pages", async () =>
         {
@@ -112,6 +129,9 @@ internal static class SelfTest
             banner.Visibility = Visibility.Collapsed;
             await Task.Delay(2500);
             Need(main.Engine.CurrentMap is not null, "stays during the match");
+            await Task.Delay(16000);                            // well into the match
+            results["cost during a match"] = "ok: " + await Cost(12);
+            Need(main.Engine.CurrentMap is not null && overlay.IsVisible, "stays later in the match");
             game.WindowState = WindowState.Minimized;
             await Task.Delay(2500);
             Need(!overlay.IsVisible && main.Engine.Where == Scene.Kind.Match, "minimized: nothing is drawn, but it is still a match");
@@ -210,9 +230,11 @@ internal static class SelfTest
             main.Close();
             await Task.Delay(500);
             Need(!main.IsVisible, "still visible");
+            await Task.Delay(8000);
+            var hidden = Memory();
             main.Reveal();
             Need(main.IsVisible, "does not come back");
-            return "hidden and back";
+            return "hidden and back; hidden: " + hidden;
         });
         main.Quit();
         await Check("no errors in the background", () =>
@@ -228,6 +250,20 @@ internal static class SelfTest
             File.WriteAllText(Path.Combine(folder, "result.json"), JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
             return good;
         }
+    }
+
+    private static string Memory()
+    {
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        return $"{Environment.WorkingSet >> 20} MB in memory, {me.PrivateMemorySize64 >> 20} MB private, {GC.GetGCMemoryInfo().TotalCommittedBytes >> 20} MB of it managed";
+    }
+
+    private static async Task<string> Cost(int seconds)
+    {
+        var (cpu, bytes, full) = (Environment.CpuUsage.TotalTime, GC.GetTotalAllocatedBytes(), GC.CollectionCount(2));
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        return $"{(Environment.CpuUsage.TotalTime - cpu).TotalMilliseconds / seconds:F0} ms of processor time and {(GC.GetTotalAllocatedBytes() - bytes) / 1048576.0 / seconds:F1} MB of garbage a second, " +
+            $"{GC.CollectionCount(2) - full} full collections in {seconds} s; {Memory()}";
     }
 
     private static MapOverlay? Overlay() => Application.Current.Windows.OfType<MapOverlay>().FirstOrDefault();
@@ -258,9 +294,9 @@ internal static class SelfTest
 
     private static byte[] Drawing(SKColor colour)
     {
-        using var b = new SKBitmap(600, 660);
+        using var b = new SKBitmap(1090, 1200);
         b.Erase(new SKColor(40, 42, 66));
-        using (var c = new SKCanvas(b)) using (var paint = new SKPaint { Color = colour }) c.DrawRect(80, 80, 440, 480, paint);
+        using (var c = new SKCanvas(b)) using (var paint = new SKPaint { Color = colour }) c.DrawRect(145, 145, 800, 873, paint);
         using var image = SKImage.FromBitmap(b);
         using var d = image.Encode(SKEncodedImageFormat.Png, 100);
         return d.ToArray();

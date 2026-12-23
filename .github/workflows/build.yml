@@ -56,7 +56,7 @@ jobs:
           if ($p.ExitCode) { throw "setup: $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\Lantern"
           $p = Start-Process "$app\Lantern.exe" -ArgumentList '--selftest', "$env:GITHUB_WORKSPACE\selftest" -PassThru
-          $done = $p.WaitForExit(120000)
+          $done = $p.WaitForExit(240000)
           Get-Content selftest/result.json -ErrorAction Continue
           if (-not $done) { $p.Kill(); throw 'self-test did not finish' }
           if ($p.ExitCode) { throw "self-test: $($p.ExitCode)" }
