@@ -37,7 +37,7 @@ jobs:
   windows:
     needs: build
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       VERSION: ${{ needs.build.outputs.version }}
     defaults:
@@ -61,6 +61,12 @@ jobs:
           if (-not $done) { $p.Kill(); throw 'self-test did not finish' }
           if ($p.ExitCode) { throw "self-test: $($p.ExitCode)" }
 
+          foreach ($n in 1..6) {
+            $q = Start-Process "$app\Lantern.exe" -ArgumentList '--selftest', "$env:GITHUB_WORKSPACE\again$n" -PassThru
+            $null = $q.WaitForExit(240000)
+            "round $n : $($q.ExitCode)"
+            Get-Content "again$n/result.json" | Select-String 'FAILED|during a match|minimized|typing|maps page'
+          }
           # the self-test's drawings stand in for the clocks, so that builds do not load them from the site every time
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lantern" | Out-Null
           Copy-Item -Recurse selftest/data/callouts "$env:LOCALAPPDATA\Lantern\callouts"
