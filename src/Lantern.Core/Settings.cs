@@ -26,6 +26,15 @@ public sealed class Settings
     public bool CloseToTray { get; set; }                      // closing keeps Lantern running as an icon by the clock
     public bool TrayTold { get; set; }                         // said once where it went
 
+    public WindowSpot? MainSpot { get; set; }                  // where the windows were left
+    public WindowSpot? MapSpot { get; set; }
+
+    // Shortcuts
+    public string MapKeys { get; set; } = UsualMapKeys;
+    public string ChatKeys { get; set; } = UsualChatKeys;
+    public string SearchKeys { get; set; } = UsualSearchKeys;
+    public const string UsualMapKeys = "Ctrl+Alt+M", UsualChatKeys = "Ctrl+Alt+T", UsualSearchKeys = "Ctrl+Alt+F";
+
     // Lobby
     public string PlayerName { get; set; } = "";
 
@@ -104,6 +113,10 @@ public sealed class Settings
         ChatTextSize = Math.Clamp(ChatTextSize, 10, 40);
         if (!ChatArea.IsUsable) ChatArea = default;
         SeenVersion ??= "";
+        MapKeys = Shortcut.Parse(MapKeys)?.ToString() ?? UsualMapKeys;
+        ChatKeys = Shortcut.Parse(ChatKeys)?.ToString() ?? UsualChatKeys;
+        SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;
+        if (MapKeys == ChatKeys || MapKeys == SearchKeys || ChatKeys == SearchKeys) (MapKeys, ChatKeys, SearchKeys) = (UsualMapKeys, UsualChatKeys, UsualSearchKeys);
         GeminiKey ??= "";
         ClaudeKey ??= "";
         GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? GeminiTranslator.DefaultModel : GeminiModel;

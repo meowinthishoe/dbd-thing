@@ -49,7 +49,8 @@ internal static class Pictures
 {
     public static Transform Turn(int degrees) => degrees == 0 ? Transform.Identity : new RotateTransform(degrees);
 
-    public static BitmapSource? Load(string path, int decodeHeight = 0)
+    /// <param name="height">As high as it is needed. Smaller than the file it takes less memory and is sharper than one made smaller while drawing.</param>
+    public static BitmapSource? Load(string path, int height)
     {
         try
         {
@@ -57,7 +58,7 @@ internal static class Pictures
             b.BeginInit();
             b.CacheOption = BitmapCacheOption.OnLoad;
             b.CreateOptions = BitmapCreateOptions.IgnoreImageCache | BitmapCreateOptions.IgnoreColorProfile;
-            if (decodeHeight > 0) b.DecodePixelHeight = decodeHeight;
+            if (height < PictureConverter.HeightOf(path)) b.DecodePixelHeight = height;
             b.UriSource = new Uri(path);
             b.EndInit();
             b.Freeze();
@@ -82,6 +83,7 @@ internal sealed class MapOverlay : OverlayWindow
     public MapOverlay()
     {
         Title = "Lantern map";
+        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         var g = new DockPanel();
         DockPanel.SetDock(_note, Dock.Bottom);
         g.Children.Add(_note);
@@ -112,7 +114,6 @@ internal sealed class ChatOverlay : OverlayWindow
         Title = "Lantern translations";
         Content = _lines;
         _clock.Tick += (_, _) => Expire();
-        _clock.Start();
     }
 
     public bool HasLines => _lines.Children.Count > 0;
@@ -130,6 +131,7 @@ internal sealed class ChatOverlay : OverlayWindow
             Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = text, Tag = DateTime.Now.AddSeconds(seconds),
         });
         while (_lines.Children.Count > 8) _lines.Children.RemoveAt(0);
+        _clock.Start();
     }
 
     public void Clear() => _lines.Children.Clear();
@@ -137,6 +139,7 @@ internal sealed class ChatOverlay : OverlayWindow
     private void Expire()
     {
         while (_lines.Children.Count > 0 && _lines.Children[0] is Border { Tag: DateTime end } && end < DateTime.Now) _lines.Children.RemoveAt(0);
+        if (!HasLines) _clock.Stop();
     }
 }
 
@@ -146,14 +149,48 @@ internal sealed class MapWindow : Window
     private readonly Image _image = new() { Stretch = Stretch.Uniform, Margin = new Thickness(8) };
     private readonly TextBlock _none = new() { Foreground = Look.Quiet, FontSize = 16, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
-    public MapWindow()
+    private readonly WindowSpot? _left;
+    private PixelRect _small;
+
+    /// <summary>Moved or pulled to another size by the user.</summary>
+    public event Action<WindowSpot>? Moved;
+
+    /// <param name="left">Where it was the last time.</param>
+    public MapWindow(WindowSpot? left)
     {
+        _left = left;
         Title = "Lantern map";
         Width = 520; Height = 600;
         ShowActivated = false;
         Background = Look.Ground;
         Icon = Look.Icon;
         Content = new Grid { Children = { _none, _image } };
+        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
+        LocationChanged += (_, _) => Tell();
+        SizeChanged += (_, _) => Tell();
+        StateChanged += (_, _) => { if (WindowState == WindowState.Maximized) Dispatcher.BeginInvoke(Fill); };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        Spots.Return(this, _left);
+    }
+
+    private void Tell() { if (WindowState == WindowState.Normal && Spots.Of(this) is { } spot) Moved?.Invoke(spot); }
+
+    /// <summary>
+    /// Windows cannot show a maximized window without taking the focus from the game. So it is made as big as the screen
+    /// instead, and as it was before when asked a second time.
+    /// </summary>
+    private void Fill()
+    {
+        if (WindowState != WindowState.Maximized) return;
+        WindowState = WindowState.Normal;
+        if (Spots.Of(this) is not { } now) return;
+        var room = Spots.Room(this);
+        if (now.Rect != room) _small = now.Rect;
+        Native.Move(new WindowInteropHelper(this).Handle, now.Rect == room && !_small.IsEmpty ? _small : room);
     }
 
     internal bool HasPicture => _image.Source is not null;

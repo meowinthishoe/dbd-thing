@@ -6,6 +6,16 @@ namespace Lantern.Core;
 public static class PictureConverter
 {
     private const int MaxSide = 8000, KeepHeight = 1200;
+    private static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    /// <summary>The height stated in a PNG file, without decoding it; 0 when it is none.</summary>
+    public static int HeightOf(string path)
+    {
+        Span<byte> start = stackalloc byte[24];                 // signature, then the first chunk: length, "IHDR", width, height
+        using var file = File.OpenRead(path);
+        return file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length && start[..8].SequenceEqual(Signature)
+            ? System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(start[20..]) : 0;
+    }
 
     public static byte[]? ToPng(byte[] data)
     {

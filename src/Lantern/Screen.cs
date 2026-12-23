@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -12,26 +13,56 @@ internal sealed record Shot(byte[] Bgra, int Width, int Height)
 {
     public int Stride => Width * 4;
 
-    public static Shot? Take(PixelRect r)
+    /// <param name="into">Of the same size and not needed any more: its memory is used again.</param>
+    public static Shot? Take(PixelRect r, Shot? into = null)
+    {
+        Shot? shot = null;
+        return Copy(r, data =>
+        {
+            shot = into is not null && into.Width == r.Width && into.Height == r.Height ? into : new Shot(new byte[r.Width * r.Height * 4], r.Width, r.Height);
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, shot.Bgra, 0, shot.Bgra.Length);
+        }) ? shot : null;
+    }
+
+    /// <summary>A part of the screen as dark letters on white. The copy in colour, many megabytes on a big screen, is never kept.</summary>
+    public static GrayImage? TakeForReading(PixelRect r, int gameHeight, bool hard)
     {
         if (r.IsEmpty) return null;
+        byte[] gray = ArrayPool<byte>.Shared.Rent(r.Width * r.Height), row = ArrayPool<byte>.Shared.Rent(r.Width * 4);
+        try
+        {
+            return Copy(r, data =>
+            {
+                for (var y = 0; y < r.Height; y++)
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, r.Width * 4);
+                    GrayImage.MinRow(row.AsSpan(0, r.Width * 4), gray.AsSpan(y * r.Width, r.Width));
+                }
+            }) ? GrayImage.ForReading(gray, r.Width, r.Height, gameHeight, hard) : null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(gray);
+            ArrayPool<byte>.Shared.Return(row);
+        }
+    }
+
+    private static bool Copy(PixelRect r, Action<BitmapData> use)
+    {
+        if (r.IsEmpty) return false;
         try
         {
             using var bitmap = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(bitmap))
                 g.CopyFromScreen(r.X, r.Y, 0, 0, bitmap.Size, CopyPixelOperation.SourceCopy);
             var data = bitmap.LockBits(new Rectangle(0, 0, r.Width, r.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-            try
-            {
-                var bytes = new byte[r.Width * r.Height * 4];
-                System.Runtime.InteropServices.Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
-                return new Shot(bytes, r.Width, r.Height);
-            }
+            try { use(data); }
             finally { bitmap.UnlockBits(data); }
+            return true;
         }
         catch (Exception e) when (e is ArgumentException or System.Runtime.InteropServices.ExternalException)
         {
-            return null;                    // locked screen, display change: just try again at the next look
+            return false;                   // locked screen, display change: just try again at the next look
         }
     }
 

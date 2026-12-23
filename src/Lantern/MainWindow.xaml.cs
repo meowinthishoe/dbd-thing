@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -12,11 +14,28 @@ namespace Lantern;
 
 public sealed record MessageRow(string Player, string Shown, string Detail);
 
-public sealed record MapRow(MapInfo Map, BitmapSource? Picture)
+/// <summary>A map on the Maps page. Its small picture comes a moment later, so that the page never waits for the disk.</summary>
+public sealed class MapRow(MapInfo map, string? path, DateTime written) : INotifyPropertyChanged
 {
-    public string Name => Map.Name;
-    public string Realm => Map.Realm;
-    public Visibility Missing => Picture is null ? Visibility.Visible : Visibility.Collapsed;
+    private bool _tried;
+
+    public MapInfo Map => map;
+    public string? Path => path;
+    public DateTime Written => written;
+    public string Name => map.Name;
+    public string Realm => map.Realm;
+    public BitmapSource? Picture { get; private set; }
+    public bool Waits => path is not null && !_tried;
+    public Visibility Missing => Picture is null && !Waits ? Visibility.Visible : Visibility.Collapsed;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal void Loaded(BitmapSource? picture)
+    {
+        (Picture, _tried) = (picture, true);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Picture)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Missing)));
+    }
 }
 
 public sealed record PlayerRow(string Id, string Name, string Role, Visibility CanRemove);
@@ -42,6 +61,7 @@ public partial class MainWindow : Window
         Messages.ItemsSource = _messages;
         NetList.ItemsSource = _net;
         LanguageBox.ItemsSource = Settings.Languages;
+        MapList.ItemsSource = _shown;
         PadHost.Child = _pad;
         _pad.Moved += PadMoved;
         VersionText.Text = "Version " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "");
@@ -50,6 +70,13 @@ public partial class MainWindow : Window
         _loading = false;
         ShowTexts();
         Nav.SelectedIndex = 0;
+
+        MapsPage.IsVisibleChanged += (_, _) => { if (MapsPage.IsVisible) ListMaps(); };
+        IsVisibleChanged += (_, _) => Away();
+        StateChanged += (_, _) => { Away(); KeepSpot(); };
+        LocationChanged += (_, _) => KeepSpot();
+        SizeChanged += (_, _) => KeepSpot();
+        _away.Tick += (_, _) => LetGo();
 
         _engine.MapStatus += (l, t) => Status(MapDot, MapState, l, t);
         _engine.ChatStatus += (l, t) => Status(ChatDot, ChatState, l, t);
@@ -76,16 +103,102 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e);
         var h = new WindowInteropHelper(this).Handle;
         HwndSource.FromHwnd(h)!.AddHook(Hook);
-        const uint keys = Native.ModControl | Native.ModAlt | Native.ModNoRepeat;
-        var taken = new List<string>();
-        foreach (var (id, key) in new[] { (MapKey, 'M'), (ChatKey, 'T'), (SearchKeyId, 'F') })
-            if (!Native.RegisterHotKey(h, id, keys, key)) taken.Add("Ctrl+Alt+" + key);
-        if (taken.Count > 0)
-        {
-            KeysNote.Text = $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Close that program and start Lantern again.";
-            KeysNote.Visibility = Visibility.Visible;
-        }
+        if (Spots.Return(this, _engine.Settings.MainSpot) && _engine.Settings.MainSpot!.Full) WindowState = WindowState.Maximized;
+        UseKeys();
         _engine.Start();
+    }
+
+    private void KeepSpot()
+    {
+        if (_quitting || Spots.Of(this) is not { } spot || spot == _engine.Settings.MainSpot) return;
+        _engine.Settings.MainSpot = spot;
+        _engine.SaveSoon();
+    }
+
+    // ---------------------------------------------------------------- shortcuts
+
+    private (int Id, Button Button, string Keys)[] Shortcuts =>
+        [(MapKey, MapKeysButton, _engine.Settings.MapKeys), (ChatKey, ChatKeysButton, _engine.Settings.ChatKeys), (SearchKeyId, SearchKeysButton, _engine.Settings.SearchKeys)];
+
+    private Button? _newKeys;                                   // waits for its keys to be pressed
+
+    /// <summary>Asks Windows for the three shortcuts and shows them everywhere.</summary>
+    /// <returns>The ones another program has.</returns>
+    private List<string> UseKeys()
+    {
+        DropKeys();
+        var h = new WindowInteropHelper(this).Handle;
+        var taken = new List<string>();
+        foreach (var (id, button, keys) in Shortcuts)
+        {
+            button.Content = keys;
+            var s = Shortcut.Parse(keys);
+            if (h != 0 && (s is null || !Native.RegisterHotKey(h, id, s.Modifiers | Native.ModNoRepeat, s.Code))) taken.Add(keys);
+        }
+        MapKeysHint.Text = _engine.Settings.MapKeys;
+        ChatKeysHint.Text = _engine.Settings.ChatKeys;
+        SearchHint.Text = $"Search: a few letters of the map or realm, then Enter  ({_engine.Settings.SearchKeys})";
+        KeysNote.Text = taken.Count == 0 ? "" : $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Pick other keys on the Settings page.";
+        KeysNote.Visibility = taken.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        KeysState.Text = "They work while you play. Click one to change it.";
+        return taken;
+    }
+
+    private void DropKeys()
+    {
+        var h = new WindowInteropHelper(this).Handle;
+        if (h != 0) foreach (var (id, _, _) in Shortcuts) Native.UnregisterHotKey(h, id);
+    }
+
+    private void KeysClicked(object sender, RoutedEventArgs e)
+    {
+        UseKeys();
+        _newKeys = (Button)sender;
+        _newKeys.Focus();
+        _newKeys.Content = "Press the new keys…";
+        KeysState.Text = "Esc keeps the ones you have.";
+        DropKeys();                                             // or the old ones would do their work instead of arriving here
+    }
+
+    private void KeysLeft(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) { if (_newKeys == sender) { _newKeys = null; UseKeys(); } }
+
+    /// <summary>Only what is typed into this window, and only after a click on one of the shortcuts.</summary>
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (_newKeys is null) return;
+        e.Handled = true;
+        var key = e.Key switch { Key.System => e.SystemKey, Key.DeadCharProcessed => e.DeadCharProcessedKey, Key.ImeProcessed => e.ImeProcessedKey, var k => k };
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+        if (key == Key.Escape) { _newKeys = null; UseKeys(); return; }
+        var held = e.KeyboardDevice.Modifiers;
+        KeysState.Text = NewKeys(_newKeys, Shortcut.From(held.HasFlag(ModifierKeys.Control), held.HasFlag(ModifierKeys.Alt), held.HasFlag(ModifierKeys.Shift),
+            key is >= Key.D0 and <= Key.D9 ? ((char)('0' + (key - Key.D0))).ToString() : key.ToString()));
+    }
+
+    /// <returns>What to say about it.</returns>
+    internal string NewKeys(Button button, Shortcut? wanted)
+    {
+        if (wanted is null) return "Use a letter or a digit with two of Ctrl, Alt and Shift, or F1 to F11.";
+        var keys = wanted.ToString();
+        if (Shortcuts.Any(s => s.Button != button && s.Keys == keys)) return $"{keys} is used for something else here. Press other ones.";
+        var before = Shortcuts.Single(s => s.Button == button).Keys;
+        Set(keys);
+        _newKeys = null;
+        if (UseKeys().Contains(keys))
+        {
+            Set(before);
+            UseKeys();
+            return $"Another program uses {keys}. Still {before}.";
+        }
+        _engine.Save();
+        return $"{keys} works from now on.";
+
+        void Set(string to)
+        {
+            var s = _engine.Settings;
+            if (button == MapKeysButton) s.MapKeys = to; else if (button == ChatKeysButton) s.ChatKeys = to; else s.SearchKeys = to;
+        }
     }
 
     private nint Hook(nint window, int message, nint w, nint l, ref bool handled)
@@ -139,10 +252,8 @@ public partial class MainWindow : Window
     {
         _hourly.Stop();
         _tray.Dispose();
-        var h = new WindowInteropHelper(this).Handle;
-        Native.UnregisterHotKey(h, MapKey);
-        Native.UnregisterHotKey(h, ChatKey);
-        Native.UnregisterHotKey(h, SearchKeyId);
+        _away.Stop();
+        DropKeys();
         _download?.Cancel();
         _engine.Dispose();
         base.OnClosed(e);
@@ -157,7 +268,6 @@ public partial class MainWindow : Window
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
         UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, SettingsPage, SafetyPage, UpdatesPage];
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
-        if (page == 1) ListMaps();
     }
 
     private static void Status(System.Windows.Shapes.Ellipse dot, TextBlock text, Light light, string what)
@@ -198,6 +308,7 @@ public partial class MainWindow : Window
         LookBoxUpdates.IsChecked = s.LookForUpdates;
         TrayBox.IsChecked = s.CloseToTray;
         MapsBox.IsChecked = s.LookForMaps;
+        UseKeys();
         ShowTray();
         ShowStart();
         ShowFolders();
@@ -422,10 +533,23 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- maps page
 
+    private readonly Dictionary<string, MapRow> _rows = [];     // of all maps, by their id
+    private readonly ObservableCollection<MapRow> _shown = [];  // those that fit the search
+    private bool _arranging;
+    private CancellationTokenSource _thumbnails = new();
+
+    /// <summary>Looks at the pictures' folder again. Typing does not: it only picks from what is known here.</summary>
     private void ListMaps()
     {
-        var s = _engine.Settings;
-        MapList.ItemsSource = MapSearch.Find(Search.Text).Select(m => new MapRow(m, Thumbnail(m, s.MapStyle))).ToList();
+        var style = _engine.Settings.MapStyle;
+        foreach (var m in MapCatalog.All)
+        {
+            var path = _engine.Library.Find(m, style)?.Path;
+            var written = path is null ? default : File.GetLastWriteTimeUtc(path);
+            if (!_rows.TryGetValue(m.Id, out var row) || row.Path != path || row.Written != written || row.Name != m.Name || row.Realm != m.Realm) _rows[m.Id] = new MapRow(m, path, written);
+        }
+        ShowFound();
+        LoadThumbnails();
         int classic = _engine.Library.Count("classic"), dark = _engine.Library.Count("dark");
         MapCount.Text = classic + dark == 0
             ? _download is not null ? "Downloading the clocks from hens333.com. They stay on this PC." : "No clocks yet. Lantern downloads them when it starts, or press the button."
@@ -434,28 +558,75 @@ public partial class MainWindow : Window
         AgainButton.Visibility = classic + dark == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    // kept in memory, so that typing never waits for the disk
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, DateTime), BitmapSource?> _thumbnails = [];
-
-    /// <summary>Reads the small pictures beside the window's thread, so that the Maps page opens without a wait.</summary>
-    private void PrepareThumbnails()
+    private void ShowFound()
     {
-        var style = _engine.Settings.MapStyle;
-        _ = Task.Run(() => { foreach (var m in MapCatalog.All) Thumbnail(m, style); });
+        _arranging = true;                                      // a row that goes is not a click on another one
+        try { _shown.Like([.. MapSearch.Find(Search.Text).Select(m => _rows.GetValueOrDefault(m.Id)).OfType<MapRow>()]); }
+        finally { _arranging = false; }
     }
 
-    private BitmapSource? Thumbnail(MapInfo map, string style)
+    /// <summary>Reads the small pictures beside the window's thread, those in sight first, and only as big as they are drawn.</summary>
+    private void LoadThumbnails()
     {
-        if (_engine.Library.Find(map, style) is not { } callout) return null;
-        var key = (callout.Path, File.GetLastWriteTimeUtc(callout.Path));
-        if (!_thumbnails.TryGetValue(key, out var picture)) _thumbnails[key] = picture = Pictures.Load(callout.Path, 260);
-        return picture;
+        if (!MapsPage.IsVisible) return;
+        _thumbnails.Cancel();
+        _thumbnails = new CancellationTokenSource();
+        var stop = _thumbnails.Token;
+        var height = (int)Math.Ceiling(122 * VisualTreeHelper.GetDpi(this).DpiScaleY);
+        var wanted = _shown.Concat(_rows.Values.Except(_shown)).Where(r => r.Waits).ToList();
+        if (wanted.Count == 0) return;
+        _ = Task.Run(() => Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(wanted, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering), new ParallelOptions { MaxDegreeOfParallelism = 2 }, row =>
+        {
+            if (stop.IsCancellationRequested) return;
+            var picture = Pictures.Load(row.Path!, height);
+            Dispatcher.BeginInvoke(() => { if (!stop.IsCancellationRequested) row.Loaded(picture); });
+        }));
     }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        _rows.Clear();                                          // the small pictures have another size there
+        if (MapsPage.IsVisible) ListMaps();
+    }
+
+    // ---------------------------------------------------------------- out of sight
+
+    private readonly System.Windows.Threading.DispatcherTimer _away = new() { Interval = TimeSpan.FromSeconds(5) };
+
+    /// <summary>Hidden or minimized is how Lantern spends a match: what only the window needs is given back then.</summary>
+    private void Away()
+    {
+        _away.Stop();
+        if (!IsVisible || WindowState == WindowState.Minimized) _away.Start();
+        else if (MapsPage.IsVisible && _rows.Count == 0) ListMaps();
+    }
+
+    private void LetGo()
+    {
+        _away.Stop();
+        _thumbnails.Cancel();
+        _rows.Clear();
+        ShowFound();
+        Tidy();
+    }
+
+    /// <summary>Gives memory that is not used any more back to Windows at once, instead of at some later time.</summary>
+    private static void Tidy() => _ = Task.Run(() =>
+    {
+        for (var i = 0; i < 2; i++)                             // the pictures themselves are let go of by the first round
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+    });
 
     private void SearchChanged(object sender, TextChangedEventArgs e)
     {
         SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (!_loading) ListMaps();
+        if (_loading) return;
+        if (_rows.Count == 0) ListMaps(); else ShowFound();
+        if (_shown.Count > 0) MapList.ScrollIntoView(_shown[0]);
     }
 
     private void SearchKey(object sender, System.Windows.Input.KeyEventArgs e)
@@ -499,8 +670,8 @@ public partial class MainWindow : Window
         }
         try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, recursive: true); }       // the setup of the last update
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
-        if (IsVisible) PrepareThumbnails();
         await DailyLook();
+        Tidy();                                                 // starting up leaves a lot behind
         _hourly.Tick += async (_, _) => await DailyLook();      // Lantern may run for days next to the clock
         _hourly.Start();
     }
@@ -658,7 +829,7 @@ public partial class MainWindow : Window
 
     private void MapPicked(object sender, SelectionChangedEventArgs e)
     {
-        if (MapList.SelectedItem is not MapRow row) return;
+        if (_arranging || MapList.SelectedItem is not MapRow row) return;
         _engine.PickMap(row.Map);
     }
 
@@ -711,6 +882,7 @@ public partial class MainWindow : Window
         }
         ListMaps();
         if (say is not null) MapCount.Text = say + " " + MapCount.Text;
+        if (!quiet || say is not null) Tidy();
     }
 
     private async void ImportClicked(object sender, RoutedEventArgs e)

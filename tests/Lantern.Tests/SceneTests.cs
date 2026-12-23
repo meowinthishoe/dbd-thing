@@ -41,6 +41,25 @@ public class SceneTests
     }
 
     [Fact]
+    public void A_match_settles_until_something_is_written_again()
+    {
+        Assert.False(_scene.Settled(_now));
+        See(name: true);
+        See(after: 5);
+        Assert.False(_scene.Settled(_now));                                            // the name may still be there, read better this time
+        See(after: 12);
+        Assert.True(_scene.Settled(_now));
+        See(button: true);
+        Assert.False(_scene.Settled(_now));                                            // the end, perhaps: every kind of look again
+        See(after: 20);
+        Assert.True(_scene.Settled(_now));
+        _scene.Hint(_now);
+        Assert.False(_scene.Settled(_now));
+        See(button: true, after: 20); See(button: true);
+        Assert.False(_scene.Settled(_now.AddMinutes(5)));                              // never in a menu: the next match may start any time
+    }
+
+    [Fact]
     public void From_the_main_menu_into_a_lobby_chat_is_possible_again()
     {
         See(main: true); See(main: true);

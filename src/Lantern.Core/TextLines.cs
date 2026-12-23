@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace Lantern.Core;
 
 /// <summary>A row of letters, in pixels.</summary>
@@ -83,12 +85,17 @@ public static class TextLines
     internal static List<Shape> Shapes(GrayImage p, int level)
     {
         int w = p.Width, h = p.Height;
-        var seen = new bool[p.Data.Length];
-        var todo = new Stack<int>();
         var found = new List<Shape>();
+        if (level is < 1 or > 255) return found;
+        var seen = ArrayPool<bool>.Shared.Rent(p.Data.Length);
+        Array.Clear(seen);
+        var todo = new Stack<int>();
         for (var start = 0; start < p.Data.Length; start++)
         {
-            if (seen[start] || p.Data[start] < level) continue;
+            var next = p.Data.AsSpan(start).IndexOfAnyInRange((byte)level, (byte)255);          // most of it is dark
+            if (next < 0) break;
+            start += next;
+            if (seen[start]) continue;
             int left = w, right = 0, top = h, bottom = 0, area = 0;
             seen[start] = true;
             todo.Push(start);
@@ -109,6 +116,7 @@ public static class TextLines
             var s = new Shape(left, top, right, bottom, area);
             if (area >= 4 && s.Height is >= 3 and <= 70 && s.Width <= 6 * Math.Max(s.Height, 8)) found.Add(s);
         }
+        ArrayPool<bool>.Shared.Return(seen);
         return found;
     }
 }

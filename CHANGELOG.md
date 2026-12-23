@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0 - 2026-12-23
+
+- Lighter during a match: Lantern reads much less of the screen once the match is under way, and still watches the corner that shows the end of it at every look.
+- Less memory: looking at the screen no longer leaves megabytes behind each time, pictures are only loaded as big as they are shown, and a hidden or minimized window gives back what it does not need.
+- Lantern draws its windows without the graphics card, which is left to the game.
+- The Maps page opens at once and fills in its small pictures a moment later. Typing into the search no longer reads from the disk.
+- New: the three shortcuts can be changed on the Settings page.
+- New: Lantern and the map's own window open where you left them, also on a second screen.
+- The callout picture over the game is sharper, because it is made smaller with more care.
+- Fixed: a maximized map window did not come back after the shortcut had hidden it. It now fills the screen without taking the focus from the game.
+
 ## 0.13.6 - 2026-12-23
 
 - Chat: when the Gemini model is busy, a second one is asked right away with the same key: gemini-flash-latest, or gemini-flash-lite-latest if you picked another model than a Flash-Lite one. The next message starts with your model again. Claude has no second model, because it would cost more.

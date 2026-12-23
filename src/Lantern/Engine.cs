@@ -177,15 +177,26 @@ internal sealed class Engine : IDisposable
         _busyReading = true;
         try
         {
-            _hard = !_hard;
-            var hard = _hard;
-            var lines = await ReadArea(game, Area.MapName, hard);
-            var map = _vote.Push(MapMatcher.Find(lines));
+            // reading is what costs the most by far, and a match is when the PC has the least to spare
+            var settled = _scene.Settled(DateTime.Now);
+            var forName = !settled || _look % 4 == 0;
+            IReadOnlyList<string> lines = [];
+            MapInfo? map = null;
+            if (forName)
+            {
+                _hard = !_hard;
+                lines = await ReadArea(game, Area.MapName, _hard);
+                var match = MapMatcher.Find(lines);
+                if (match is not null) _scene.Hint(DateTime.Now);
+                map = _vote.Push(match);
+            }
             var signs = new Signs(map is not null, false, false);
             if (map is null && (_mapShown || Settings.ChatOn || _scene.Now == Scene.Kind.Match))
             {
                 // one of the two places per look
-                if (_look++ % 2 == 0) signs = signs with { Button = MenuWords.Any(await ReadArea(game, Area.MenuButton, hard: false)) };
+                var forButton = settled ? !forName : _look % 2 == 0;
+                _look++;
+                if (forButton) signs = signs with { Button = MenuWords.Any(await ReadArea(game, Area.MenuButton, hard: false)) };
                 else signs = signs with { MainMenu = MenuWords.Main(lines) || MenuWords.Main(await ReadArea(game, Area.MainMenu, hard: false)) };
             }
             var before = _scene.Now;
@@ -219,8 +230,7 @@ internal sealed class Engine : IDisposable
 
     private Task<IReadOnlyList<string>> ReadArea(GameWindow game, Area area, bool hard) => Task.Run(async () =>
     {
-        if (Shot.Take(area.On(game.Bounds)) is not { } shot) return [];
-        return await _reader.ReadAsync(GrayImage.ForReading(shot.Bgra, shot.Width, shot.Height, shot.Stride, game.Bounds.Height, hard));
+        return Shot.TakeForReading(area.On(game.Bounds), game.Bounds.Height, hard) is { } picture ? await _reader.ReadAsync(picture) : [];
     });
 
     private bool InMenu => Settings.HideInMenus && _scene.Now == Scene.Kind.Menu;
@@ -241,7 +251,9 @@ internal sealed class Engine : IDisposable
     private void Draw(MapInfo map)
     {
         var callout = Library.Find(map, Settings.MapStyle);
-        var picture = callout is null ? null : Load(callout.Path);
+        _drawnFor = Math.Max(GameWindow.Find()?.Bounds.Height ?? 0, PrimaryScreen().Height);
+        // the own window can be pulled to any size; over the game only so much of the picture can be seen
+        var picture = callout is null ? null : Load(callout.Path, Settings.MapInWindow ? int.MaxValue : (_drawnFor * Settings.MapSize / 100 / 100 + 1) * 100);
         _picture = picture is not null;
         // the classic pictures carry their name, the dark ones do not
         var note = callout is null ? "" : !callout.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style == "dark" && Settings.MapNames ? map.Name : "";
@@ -249,20 +261,22 @@ internal sealed class Engine : IDisposable
         if (!Settings.MapInWindow) return;
         if (_mapWindow is null)
         {
-            var window = _mapWindow = new MapWindow();
+            var window = _mapWindow = new MapWindow(Settings.MapSpot);
+            window.Moved += spot => { Settings.MapSpot = spot; SaveSoon(); };
             // closed by the user: the same as hiding the map, so that it does not come back with the next change of a setting
             window.Closed += (_, _) => { if (_mapWindow == window) { _mapWindow = null; if (_mapShown) HideMap(byUser: true); } };
         }
         _mapWindow.Set(picture, map.Name, Settings.MapRotation);
     }
 
-    private (string Path, DateTime Written, System.Windows.Media.Imaging.BitmapSource? Picture) _loaded;
+    private int _drawnFor;                 // height of the screen the picture is sharp enough for
+    private (string Path, DateTime Written, int Height, System.Windows.Media.Imaging.BitmapSource? Picture) _loaded;
 
     /// <summary>The last picture stays in memory: the sliders draw it again on every step.</summary>
-    private System.Windows.Media.Imaging.BitmapSource? Load(string path)
+    private System.Windows.Media.Imaging.BitmapSource? Load(string path, int height)
     {
         var written = File.GetLastWriteTimeUtc(path);
-        if (_loaded.Picture is null || _loaded.Path != path || _loaded.Written != written) _loaded = (path, written, Pictures.Load(path));
+        if (_loaded.Picture is null || _loaded.Path != path || _loaded.Written != written || _loaded.Height < height) _loaded = (path, written, height, Pictures.Load(path, height));
         return _loaded.Picture;
     }
 
@@ -326,7 +340,10 @@ internal sealed class Engine : IDisposable
         var area = game?.Bounds ?? (preview ? PrimaryScreen() : default);
         var visible = !area.IsEmpty && (game?.InFront == true || preview);
         if (_mapShown && _picture && !Settings.MapInWindow && visible && (preview || !InMenu))
+        {
+            if (area.Height > _drawnFor) Draw(_map!);           // the game went to a bigger screen
             _mapOverlay.ShowAt(OverlayPlacement.Map(area, Settings.MapX, Settings.MapY, Settings.MapSize, _mapOverlay.Aspect, Settings.MapRotation, area.Height / 60));
+        }
         else if (_mapOverlay.IsVisible) _mapOverlay.Hide();
         if (preview && (game?.InFront != true || InMenu) && _previewUntil != default)
             _ = Task.Delay(8200).ContinueWith(_ => _ui.BeginInvoke(() => { if (DateTime.Now >= _previewUntil) Place(GameWindow.Find()); }), TaskScheduler.Default);
@@ -377,6 +394,7 @@ internal sealed class Engine : IDisposable
 
     // ---------------------------------------------------------------- chat
 
+    private Shot? _around;                 // memory of the last look at the chat, used again for the next
     private bool _asking;
     private int _round;                    // counts changes of the chat settings: a problem from before says nothing any more
     private int _memory;                   // counts how often everything was forgotten: an answer from before is not wanted any more
@@ -415,6 +433,7 @@ internal sealed class Engine : IDisposable
 
     private async Task ChatLook()
     {
+        if (!Settings.ChatOn || !_scene.ChatPossible(DateTime.Now)) (_around, _chatGray) = (null, null);      // not needed for a whole match
         if (!Settings.ChatOn) { ChatStatus?.Invoke(Light.Off, "Off."); return; }
         if (StoredKey.Length == 0) { ChatStatus?.Invoke(Light.Trouble, "Add an API key first."); return; }
         if (!Settings.ChatArea.IsUsable) { ChatStatus?.Invoke(Light.Trouble, "Mark the chat area first."); return; }
@@ -434,29 +453,34 @@ internal sealed class Engine : IDisposable
         var marked = Settings.ChatArea;
         var area = marked.On(game.Bounds);
         var around = InputBar.Around(area, game.Bounds);
-        var (shot, changed) = await Task.Run<(Shot?, bool)>(() =>
+        var old = _around;
+        _around = null;
+        var (all, rows, changed) = await Task.Run<(Shot?, int, bool)>(() =>
         {
             // no bar for typing, no chat: tomes, store and other screens have text, too
-            if (Shot.Take(around) is not { } all || _inputBar.Top(all.Bgra, all.Width, all.Height, all.Stride, area.Height / 2) is not { } bar) return (null, false);
-            var marked = all.Part(area.X - around.X, 0, area.Width, area.Height);
+            if (Shot.Take(around, old) is not { } all) return (null, 0, false);
+            if (_inputBar.Top(all.Bgra, all.Width, all.Height, all.Stride, area.Height / 2) is not { } bar) return (all, 0, false);
             var rows = Math.Min(area.Height, bar);                                     // what the player types is neither looked at nor sent
-            return (marked.Part(0, 0, area.Width, rows), _watch.Look(GrayImage.FromBgraMin(marked.Bgra, marked.Width, marked.Height, marked.Stride), rows));
+            _chatGray = GrayImage.FromBgraMin(all.Bgra.AsSpan((area.X - around.X) * 4), area.Width, Math.Min(area.Height, all.Height), all.Stride, _chatGray);
+            return (all, rows, _watch.Look(_chatGray, rows));
         });
+        _around = all;
         if (!Settings.ChatOn || Settings.ChatArea != marked) return;        // switched off or marked anew while the picture was taken
         var trouble = _trouble is null ? null : ChatNotes.Trouble(_trouble, changed, Budget.Wait(DateTime.Now));
         if (trouble is null) _trouble = null;                               // the wait is over and nothing is left to send
         if (trouble is not null) ChatStatus?.Invoke(Light.Trouble, trouble);
-        else if (shot is null) ChatStatus?.Invoke(Light.Waiting, "Waiting for the chat. Nothing is sent while its bar for typing is not on the screen.");
+        else if (rows == 0) ChatStatus?.Invoke(Light.Waiting, "Waiting for the chat. Nothing is sent while its bar for typing is not on the screen.");
         else ChatStatus?.Invoke(_found == 0 ? Light.Waiting : Light.On, ChatNotes.Reading(_watch.HasText, _found, changed ? Budget.Wait(DateTime.Now) : null, Budget.Used));
         // Looked away while the picture was taken? Then it may show something else: never send it.
-        if (shot is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;
+        if (all is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;
         // a party keeps its chat: lines that were translated before are cut off
-        var from = _watch.NewFrom < shot.Height ? _watch.NewFrom : 0;
+        var from = _watch.NewFrom < rows ? _watch.NewFrom : 0;
         _watch.MarkSent();
-        _ = Ask(shot.Part(0, from, shot.Width, shot.Height - from).AtLeast(shot.Width / 4), onlyNew: from > 0);
+        _ = Ask(all.Part(area.X - around.X, from, area.Width, rows - from).AtLeast(area.Width / 4), onlyNew: from > 0);
     }
 
     private string? _trouble;
+    private GrayImage? _chatGray;          // memory, as above
 
     private async Task Ask(Shot shot, bool onlyNew)
     {

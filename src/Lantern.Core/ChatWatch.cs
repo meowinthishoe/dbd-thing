@@ -15,6 +15,8 @@ public sealed class ChatWatch
     private readonly List<Strokes> _before = [];
     private readonly List<Strokes> _sent = [];
     private Strokes? _now;
+    private Strokes? _spare;                         // let go of: its memory serves the next look
+    private GrayImage? _relief;                      // only needed during a look
     private int _new;
     private readonly Lock _lock = new();             // looks happen beside the window's thread, which may start over meanwhile
 
@@ -29,12 +31,17 @@ public sealed class ChatWatch
     {
         lock (_lock)
         {
-            var relief = gray.Relief(10, 2.0);
             if (_now is not null && (_now.Width != gray.Width || _now.Height != gray.Height)) Reset();
-            _now = new Strokes(relief, StrokeLevel);
+            var relief = _relief = gray.Relief(10, 2.0, into: _relief);
+            _now = new Strokes(relief, StrokeLevel, _spare);
+            _spare = null;
             var lines = TextLines.Find(relief, StrokeLevel).Where(l => l.Bottom < rows && _before.Count >= Steady && _before.All(b => b.Has(_now, l, 0))).ToList();
             _before.Add(_now);
-            if (_before.Count > Steady) _before.RemoveAt(0);
+            if (_before.Count > Steady)
+            {
+                if (!_sent.Contains(_before[0])) _spare = _before[0];
+                _before.RemoveAt(0);
+            }
             HasText = lines.Count > 0;
             var unknown = lines;
             foreach (var s in _sent.AsEnumerable().Reverse())
@@ -73,7 +80,8 @@ public sealed class ChatWatch
             _before.Clear();
             _sent.Clear();
             _new = 0;
-            _now = null;
+            _now = _spare = null;
+            _relief = null;
             HasText = false;
         }
     }
@@ -81,24 +89,31 @@ public sealed class ChatWatch
     /// <summary>Which pixels are bright, and the same one pixel wider on all sides.</summary>
     private sealed class Strokes
     {
-        private readonly bool[] _on, _wide;
+        private const byte On = 1, Wide = 2;
+        private readonly byte[] _map;
 
         public int Width { get; }
         public int Height { get; }
 
-        public Strokes(GrayImage relief, int level)
+        /// <param name="old">One that is not needed any more: its memory is used again.</param>
+        public Strokes(GrayImage relief, int level, Strokes? old)
         {
             (Width, Height) = (relief.Width, relief.Height);
-            _on = new bool[relief.Data.Length];
-            _wide = new bool[relief.Data.Length];
+            if (old?._map.Length == relief.Data.Length) Array.Clear(_map = old._map); else _map = new byte[relief.Data.Length];
             for (var y = 0; y < Height; y++)
+            {
+                var row = relief.Data.AsSpan(y * Width, Width);
                 for (var x = 0; x < Width; x++)
                 {
-                    if (relief.Data[y * Width + x] < level) continue;
-                    _on[y * Width + x] = true;
+                    var next = row[x..].IndexOfAnyInRange((byte)level, (byte)255);          // most of it is dark
+                    if (next < 0) break;
+                    x += next;
+                    _map[y * Width + x] |= On;
+                    int from = Math.Max(0, x - 1), to = Math.Min(Width - 1, x + 1);
                     for (var ny = Math.Max(0, y - 1); ny <= Math.Min(Height - 1, y + 1); ny++)
-                        for (var nx = Math.Max(0, x - 1); nx <= Math.Min(Width - 1, x + 1); nx++) _wide[ny * Width + nx] = true;
+                        for (var nx = from; nx <= to; nx++) _map[ny * Width + nx] |= Wide;
                 }
+            }
         }
 
         /// <summary>The lines that are not here, at any height. Two alike need two here: "gg" can be written twice.</summary>
@@ -134,8 +149,9 @@ public sealed class ChatWatch
                 for (var y = l.Top; y <= l.Bottom; y++)
                 {
                     int a = y * Width + x, b = (y + up) * Width + x;
-                    if (other._on[a]) { p.There++; if (_wide[b]) p.Both++; }
-                    if (_on[b]) { p.Here++; if (other._wide[a]) p.Back++; }
+                    int theirs = other._map[a], ours = _map[b];
+                    if ((theirs & On) != 0) { p.There++; if ((ours & Wide) != 0) p.Both++; }
+                    if ((ours & On) != 0) { p.Here++; if ((theirs & Wide) != 0) p.Back++; }
                 }
                 // most heights are wrong and show it early
                 if ((x - l.Left) % wide == wide - 1 && p.Both < 0.35 * p.There && p.There > height) return false;
@@ -149,7 +165,7 @@ public sealed class ChatWatch
             int more = 0, end = Math.Min(Width - 1, l.Right + 2 * height);
             for (var y = l.Top; y <= l.Bottom; y++)
                 for (var x = l.Right + 2; x <= end; x++)
-                    if (_on[(y + up) * Width + x] && !other._wide[y * Width + x]) more++;
+                    if ((_map[(y + up) * Width + x] & On) != 0 && (other._map[y * Width + x] & Wide) == 0) more++;
             return more < 0.12 * height * 2 * height;
         }
     }

@@ -12,6 +12,12 @@
     <ApplicationIcon>lantern.ico</ApplicationIcon>
     <AssemblyTitle>Lantern</AssemblyTitle>
     <Description>Callout maps and chat translation. Reads the screen only.</Description>
+    <!-- Little memory matters more here than the last bit of speed. Without the limit .NET lets garbage pile up to the size
+         of the processor's cache, which is 100 MB and more on some. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <!-- compiled ahead, so that it opens sooner -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
@@ -22,6 +28,7 @@
     <Using Remove="System.Drawing" />
     <Using Include="Lantern.Core" />
   </ItemGroup>
+  <ItemGroup><RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="8388608" /></ItemGroup>
   <!-- 100 MB of debugging data nobody needs to download -->
   <Target Name="DropNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup><ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" /></ItemGroup>

@@ -60,7 +60,8 @@ internal static class SelfTest
         {
             double Took(Action what) { var w = System.Diagnostics.Stopwatch.StartNew(); what(); main.UpdateLayout(); return w.Elapsed.TotalMilliseconds; }
             var open = Took(() => main.ShowPage(1));
-            await Task.Delay(3000);
+            await Until(() => main.MapList.Items.Count == MapCatalog.All.Count && main.MapList.Items.Cast<MapRow>().All(r => !r.Waits), 20, "small pictures are missing");
+            Need(main.MapList.Items.Cast<MapRow>().Single(r => r.Picture is null).Map.Id == "the-game", "a map without its small picture");
             var typed = new List<double>();
             for (var i = 0; i < 5; i++)
                 foreach (var text in new[] { "r", "ra", "ran", "" }) { typed.Add(Took(() => main.Search.Text = text)); await Task.Delay(50); }
@@ -153,8 +154,49 @@ internal static class SelfTest
             Need(main.Engine.CurrentMap is not null && Overlay() is { IsVisible: true }, "the shortcut shows a map that waits");
             main.Engine.ToggleMap();
             Need(main.Engine.CurrentMap is null && Overlay() is not { IsVisible: true }, "and hides it again");
+            await Chat();
             button.Visibility = Visibility.Collapsed;
             return "recognised, shown, hidden after the match, in the main menu and in the lobby";
+
+            // the chat is looked at like in the game, but the pause before the next picture is an hour: nothing can be sent
+            async Task Chat()
+            {
+                var engine = main.Engine;
+                static T At<T>(T e, double x, double y) where T : UIElement { Canvas.SetLeft(e, x); Canvas.SetTop(e, y); return e; }
+                static SolidColorBrush Grey(byte v) => new(Color.FromRgb(v, v, v));
+                static TextBlock Line(string text) => new() { Text = text, FontSize = 15, Foreground = Grey(215) };
+                var bar = new Canvas
+                {
+                    Children =
+                    {
+                        At(new Border { Width = 348, Height = 41, Background = new SolidColorBrush(Color.FromArgb(110, 0, 0, 0)) }, 626, 282),
+                        At(new System.Windows.Shapes.Ellipse { Width = 28, Height = 20, Stroke = Grey(150), StrokeThickness = 2.5 }, 640, 292),
+                        new System.Windows.Shapes.Line { X1 = 645, Y1 = 309, X2 = 643, Y2 = 314, Stroke = Grey(150), StrokeThickness = 2.5 },
+                        At(new TextBlock { Text = "Enter text...", FontSize = 15, Foreground = Grey(150) }, 678, 292),
+                    },
+                };
+                var chat = new Canvas
+                {
+                    Children =
+                    {
+                        At(new Border { Width = 360, Height = 270, Background = new SolidColorBrush(Color.FromArgb(100, 0, 0, 0)) }, 620, 60), bar,
+                        At(Line("Ana: hello everyone"), 634, 210), At(Line("Bo: have a good day"), 634, 232),
+                    },
+                };
+                ((Grid)game!.Content).Children.Add(chat);
+                (engine.Settings.ChatOn, engine.Settings.GeminiKey, engine.Settings.ChatArea) = (true, Vault.Lock("not a real key"), new Area(0.62, 60 / 700.0, 0.36, 240 / 700.0));
+                engine.ChatChanged();
+                engine.Budget.Refused(DateTime.Now, TimeSpan.FromHours(1));
+                await Until(() => main.ChatState.Text.StartsWith("New text", StringComparison.Ordinal), 15, "the chat was not read");
+                results["cost in a lobby with chat"] = "ok: " + await Cost(8);
+                bar.Visibility = Visibility.Collapsed;
+                await Until(() => main.ChatState.Text.StartsWith("Waiting for the chat", StringComparison.Ordinal), 15, "without the bar for typing it is no chat");
+                bar.Visibility = Visibility.Visible;
+                await Until(() => main.ChatState.Text.StartsWith("New text", StringComparison.Ordinal), 15, "the chat was not read again");
+                (engine.Settings.ChatOn, engine.Settings.GeminiKey, engine.Settings.ChatArea) = (false, "", default);
+                engine.ChatChanged();
+                chat.Visibility = Visibility.Collapsed;
+            }
 
             async Task Match(string title, string place, string id, UIElement menu, string where)
             {
@@ -190,11 +232,25 @@ internal static class SelfTest
             Need(!window.IsVisible && main.Engine.CurrentMap is null, "shortcut hides");
             main.Engine.ToggleMap();
             Need(window.IsVisible, "shortcut shows again");
+            window.WindowState = WindowState.Maximized;
+            await Task.Delay(500);
+            var room = Spots.Room(window);
+            Need(window.WindowState == WindowState.Normal && Spots.Of(window)!.Rect == room, "as big as the screen: " + Spots.Of(window));
+            main.Engine.ToggleMap();
+            main.Engine.ToggleMap();
+            Need(window.IsVisible, "a big one does not come back");
+            var place = new PixelRect(room.X + 90, room.Y + 40, 430, 380);
+            Native.Move(new WindowInteropHelper(window).Handle, place);
+            await Task.Delay(300);
             window.Close();
             Need(main.Engine.CurrentMap is null, "closing is hiding");
             main.Engine.RefreshMap();
             await Task.Delay(300);
             Need(!Application.Current.Windows.OfType<MapWindow>().Any(), "comes back by itself");
+            main.Engine.ShowMap(MapCatalog.ById("coal-tower")!);
+            window = Application.Current.Windows.OfType<MapWindow>().Single();
+            Need(Spots.Of(window)?.Rect == place, $"left at {place}, came back at {Spots.Of(window)}");
+            window.Close();
             main.Engine.Settings.MapInWindow = false;
             return "shown, hidden, closed";
         });
@@ -212,6 +268,28 @@ internal static class SelfTest
             await main.UseFolder(data, pictures: false);
             Need(File.Exists(Path.Combine(data, "settings.json")) && engine.Library.Count("dark") == before, "and back");
             return "there and back";
+        });
+
+        await Check("shortcuts can be changed", async () =>
+        {
+            var s = main.Engine.Settings;
+            var other = new WindowInteropHelper(new Window());
+            other.EnsureHandle();
+            var used = Shortcut.Parse("Ctrl+Shift+F8")!;
+            Need(Native.RegisterHotKey(other.Handle, 1, used.Modifiers, used.Code), "test shortcut");
+            var said = main.NewKeys(main.MapKeysButton, used);
+            Need(s.MapKeys == Settings.UsualMapKeys && said.StartsWith("Another program", StringComparison.Ordinal), "one that is taken: " + said);
+            Need(!Native.RegisterHotKey(other.Handle, 2, 3, 'M'), "the old one is given up");
+            Native.UnregisterHotKey(other.Handle, 1);
+            said = main.NewKeys(main.MapKeysButton, used);
+            Need(s.MapKeys == "Ctrl+Shift+F8" && !Native.RegisterHotKey(other.Handle, 1, used.Modifiers, used.Code), said);
+            Need(Native.RegisterHotKey(other.Handle, 2, 3, 'M'), "the old one is still held");
+            Native.UnregisterHotKey(other.Handle, 2);
+            Need(main.MapKeysHint.Text == "Ctrl+Shift+F8", "not shown");
+            Need(main.NewKeys(main.ChatKeysButton, used).Contains("something else") && s.ChatKeys == Settings.UsualChatKeys, "the same one twice");
+            main.NewKeys(main.MapKeysButton, Shortcut.Parse(Settings.UsualMapKeys));
+            await Task.CompletedTask;
+            return "changed, refused when taken, and back";
         });
 
         await Check("start with Windows", () =>
@@ -236,7 +314,22 @@ internal static class SelfTest
             Need(main.IsVisible, "does not come back");
             return "hidden and back; hidden: " + hidden;
         });
-        main.Quit();
+        await Check("opens where it was left", async () =>
+        {
+            Native.Move(new WindowInteropHelper(main).Handle, new PixelRect(20, 10, 900, 600));
+            await Task.Delay(300);
+            var left = Spots.Of(main);
+            main.Quit();
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            var again = new MainWindow(data);
+            again.Show();
+            var took = w.ElapsedMilliseconds;
+            await Task.Delay(500);
+            var there = Spots.Of(again);
+            again.Quit();
+            Need(left is not null && there == left, $"left at {left}, opened at {there}");
+            return $"{there!.Rect}, opened in {took} ms";
+        });
         await Check("no errors in the background", () =>
         {
             var file = Path.Combine(data, "errors.txt");

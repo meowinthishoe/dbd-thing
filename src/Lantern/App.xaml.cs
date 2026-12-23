@@ -11,6 +11,9 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Drawn by the processor: a few still pictures need no graphics card, whose driver would take memory in this
+        // program and time from the game.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         if (e.Args is ["--selftest", var folder])
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

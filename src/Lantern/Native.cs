@@ -73,10 +73,16 @@ internal static class Native
             SetWindowPos(window, Topmost, at.X, at.Y, at.Width, at.Height, flags);
     }
 
+    /// <summary>The same for an ordinary window: it does not come to the front.</summary>
+    public static void Move(nint window, PixelRect to)
+    {
+        for (var i = 0; i < 2; i++) SetWindowPos(window, 0, to.X, to.Y, to.Width, to.Height, NoActivate | NoOrder);
+    }
+
     public const int ExStyle = -20;
     public const int ExTransparent = 0x20, ExToolWindow = 0x80, ExNoActivate = 0x08000000;
     public const nint Topmost = -1;
-    public const uint NoActivate = 0x10;
-    public const uint ModAlt = 1, ModControl = 2, ModNoRepeat = 0x4000;
+    public const uint NoActivate = 0x10, NoOrder = 0x4;
+    public const uint ModNoRepeat = 0x4000;
     public const int WmHotKey = 0x0312;
 }

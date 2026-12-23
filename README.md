@@ -24,6 +24,8 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 | Ctrl+Alt+F | open the map search |
 | Ctrl+Alt+T | show or hide the translations |
 
+You can pick other keys on the **Settings** page.
+
 ## Is it safe?
 
 **For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
@@ -39,7 +41,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 
 ## Settings
 
-On the **Settings** page you can let Lantern start with Windows (also hidden), keep it running as an icon next to the clock when you close the window, and choose the folders for the settings and the pictures.
+On the **Settings** page you can let Lantern start with Windows (also hidden), keep it running as an icon next to the clock when you close the window, change the shortcuts, and choose the folders for the settings and the pictures.
 
 ## Updates
 

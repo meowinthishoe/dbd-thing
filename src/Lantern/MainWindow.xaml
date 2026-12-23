@@ -39,7 +39,7 @@
               <StackPanel>
                 <TextBlock Text="Callout map" Style="{StaticResource H2}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Ellipse x:Name="MapDot" Width="9" Height="9" Margin="0,1,8,0" Fill="{StaticResource Quiet}"/><TextBlock x:Name="MapState" Style="{StaticResource Body}" MaxWidth="480"/></StackPanel>
-                <TextBlock Style="{StaticResource Body}" Margin="0,8,0,0" FontSize="13"><Run Text="Ctrl+Alt+M" Foreground="{StaticResource Ink}"/> hides or shows the map.</TextBlock>
+                <TextBlock Style="{StaticResource Body}" Margin="0,8,0,0" FontSize="13"><Run x:Name="MapKeysHint" Foreground="{StaticResource Ink}"/> hides or shows the map.</TextBlock>
               </StackPanel>
               <CheckBox x:Name="AutoMapBox" Grid.Column="1" Content="Show it automatically" VerticalAlignment="Center" Click="SettingClicked"/>
             </Grid>
@@ -49,7 +49,7 @@
               <StackPanel>
                 <TextBlock Text="Chat translation" Style="{StaticResource H2}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Ellipse x:Name="ChatDot" Width="9" Height="9" Margin="0,1,8,0" Fill="{StaticResource Quiet}"/><TextBlock x:Name="ChatState" Style="{StaticResource Body}" MaxWidth="480"/></StackPanel>
-                <TextBlock Style="{StaticResource Body}" Margin="0,8,0,0" FontSize="13"><Run Text="Ctrl+Alt+T" Foreground="{StaticResource Ink}"/> hides or shows the translations.</TextBlock>
+                <TextBlock Style="{StaticResource Body}" Margin="0,8,0,0" FontSize="13"><Run x:Name="ChatKeysHint" Foreground="{StaticResource Ink}"/> hides or shows the translations.</TextBlock>
               </StackPanel>
               <CheckBox x:Name="ChatOnBox" Grid.Column="1" Content="Translate the chat" VerticalAlignment="Center" Click="SettingClicked"/>
             </Grid>
@@ -84,7 +84,7 @@
           <TextBlock Text="Maps" Style="{StaticResource H1}"/>
           <Grid Margin="0,8,0,10">
             <TextBox x:Name="Search" FontSize="17" Padding="10,8" TextChanged="SearchChanged" PreviewKeyDown="SearchKey" AutomationProperties.Name="Search maps"/>
-            <TextBlock x:Name="SearchHint" Text="Search: a few letters of the map or realm, then Enter  (Ctrl+Alt+F)" Foreground="{StaticResource Quiet}" FontSize="15" Margin="14,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBlock x:Name="SearchHint" Foreground="{StaticResource Quiet}" FontSize="15" Margin="14,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
           </Grid>
           <TextBlock x:Name="MapCount" Style="{StaticResource Body}" Margin="0,0,0,12"/>
           <WrapPanel Margin="0,0,0,10">
@@ -215,6 +215,22 @@
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
+              <TextBlock Text="Shortcuts" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <TextBlock Text="Show or hide the map" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="MapKeysButton" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the map"/>
+                <TextBlock Grid.Row="1" Text="Open the map search" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="SearchKeysButton" Grid.Row="1" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: open the map search"/>
+                <TextBlock Grid.Row="2" Text="Show or hide the translations" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="ChatKeysButton" Grid.Row="2" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the translations"/>
+              </Grid>
+              <TextBlock x:Name="KeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
               <TextBlock Text="New maps" Style="{StaticResource H2}" Margin="0,0,0,8"/>
               <CheckBox x:Name="MapsBox" Content="Look for new and redrawn clocks once a day" Click="SettingClicked"/>
             </StackPanel>
@@ -256,7 +272,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it never does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows.<LineBreak/>Ask for administrator rights, start with Windows unless you switch that on, or run any program except its own update, and that only when you click.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its three shortcuts are reported by Windows; other keys only reach it when you type into its own window.<LineBreak/>Ask for administrator rights, start with Windows unless you switch that on, or run any program except its own update, and that only when you click.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">

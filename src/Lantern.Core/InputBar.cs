@@ -13,6 +13,7 @@ public sealed class InputBar
     private (int Width, int Height, int Top, int From, int To)? _bar;
     private int _missed;
     private readonly Lock _lock = new();
+    private GrayImage? _gray, _relief;               // only needed during a look; kept so that not every look asks for new memory
 
     /// <summary>The part of the screen to look for it: the marked chat, a little to the left, and what is below.</summary>
     public static PixelRect Around(PixelRect chat, PixelRect game)
@@ -44,13 +45,16 @@ public sealed class InputBar
         }
     }
 
-    public void Reset() { lock (_lock) (_bar, _missed) = (null, 0); }
+    public void Reset() { lock (_lock) (_bar, _missed, _gray, _relief) = (null, 0, null, null); }
 
-    private static (int Top, int From, int To)? Find(ReadOnlySpan<byte> bgra, int width, int height, int stride, int lowest)
+    private (int Top, int From, int To)? Find(ReadOnlySpan<byte> bgra, int width, int height, int stride, int lowest)
     {
-        var gray = GrayImage.FromBgraMin(bgra, width, height, stride);
+        _gray = GrayImage.FromBgraMin(bgra, width, height, stride, _gray);
         foreach (var radius in new[] { 10, 22 })                    // the lines are thicker on a 4K screen
-            if (Find(bgra, stride, gray.Relief(radius, 2.0), lowest) is { } found) return found;
+        {
+            _relief = _gray.Relief(radius, 2.0, into: _relief);
+            if (Find(bgra, stride, _relief, lowest) is { } found) return found;
+        }
         return null;
     }
 
