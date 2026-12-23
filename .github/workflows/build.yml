@@ -58,6 +58,13 @@ jobs:
           $p = Start-Process "$app\Lantern.exe" -ArgumentList '--selftest', "$env:GITHUB_WORKSPACE\selftest" -PassThru
           $done = $p.WaitForExit(240000)
           Get-Content selftest/result.json -ErrorAction Continue
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in '1v1-played', '1v1-overlay', 'reply', 'settings') {
+            if (-not (Test-Path "selftest/$n.png")) { continue }
+            $b = [System.Drawing.Bitmap]::new("$PWD/selftest/$n.png"); $m = [System.IO.MemoryStream]::new()
+            $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); $t = [Convert]::ToBase64String($m.ToArray())
+            for ($i = 0; $i -lt $t.Length; $i += 3000) { "PIC $n " + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
+          }
           if (-not $done) { $p.Kill(); throw 'self-test did not finish' }
           if ($p.ExitCode) { throw "self-test: $($p.ExitCode)" }
 
