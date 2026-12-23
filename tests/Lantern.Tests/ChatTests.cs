@@ -202,8 +202,8 @@ public class ChatTests
     {
         Assert.Contains("Gemini found no messages", ChatNotes.Picture("Gemini", 0, 0));
         Assert.Equal("Claude found 1 message in it.", ChatNotes.Picture("Claude", 1, 2));
-        Assert.Equal("Reading the chat. 1 picture sent today.", ChatNotes.Reading(true, null, null, 1));
-        Assert.Equal("Reading the chat. 2 pictures sent today.", ChatNotes.Reading(true, 3, TimeSpan.Zero, 2));
+        Assert.Equal("Reading the chat. 1 request today.", ChatNotes.Reading(true, null, null, 1));
+        Assert.Equal("Reading the chat. 2 requests today.", ChatNotes.Reading(true, 3, TimeSpan.Zero, 2));
         Assert.StartsWith("Reading the chat, but there were no messages", ChatNotes.Reading(true, 0, null, 2));
         Assert.Contains("goes out in 13 s.", ChatNotes.Reading(true, 0, TimeSpan.FromSeconds(12.2), 2));
         Assert.StartsWith("No chat text", ChatNotes.Reading(false, 0, null, 2));

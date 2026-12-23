@@ -65,6 +65,21 @@
               <Button Grid.Column="1" Content="Mark chat area" Click="MarkAgainClicked" VerticalAlignment="Center"/>
             </Grid>
           </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Reply in another language" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+              <DockPanel>
+                <Button x:Name="ReplyButton" DockPanel.Dock="Right" Content="Translate" Style="{StaticResource Main}" Click="ReplyClicked" Margin="10,0,0,0"/>
+                <ComboBox x:Name="ReplyLanguageBox" DockPanel.Dock="Right" Width="200" Margin="10,0,0,0" AutomationProperties.Name="Language of the reply"/>
+                <TextBox x:Name="ReplyBox" MaxLength="200" KeyDown="ReplyKey" TextChanged="ReplyTyped" AutomationProperties.Name="Your reply"/>
+              </DockPanel>
+              <StackPanel x:Name="ReplyResult" Visibility="Collapsed" Margin="0,12,0,0">
+                <TextBox x:Name="ReplyText" IsReadOnly="True" TextWrapping="Wrap" FontSize="18" AutomationProperties.Name="The translated reply"/>
+                <TextBlock x:Name="ReplyBack" Style="{StaticResource Body}" Margin="0,6,0,0"/>
+              </StackPanel>
+              <TextBlock x:Name="ReplyNote" Style="{StaticResource Body}" FontSize="13" Margin="0,10,0,0"/>
+            </StackPanel>
+          </Border>
           <TextBlock Text="Translated messages" Style="{StaticResource H2}" Margin="0,10,0,10"/>
           <TextBlock x:Name="NoMessages" Style="{StaticResource Body}"/>
           <ItemsControl x:Name="Messages">
@@ -165,7 +180,7 @@
       <ScrollViewer x:Name="ChatPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
           <TextBlock Text="Chat" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="A picture of only the area you mark goes to the service you pick, and only when a new line of text shows up there. Only while the chat with its bar for typing is open, never during a match or in a menu, and without what you type. It can show other players' names and messages."/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="A picture of only the area you mark goes to the service you pick, and only when a new line of text shows up there. Only while the chat with its bar for typing is open, never during a match or in a menu, and without what you type in the game. It can show other players' names and messages. A reply you write on the Home page is sent as text when you press Translate."/>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="1. Service and key" Style="{StaticResource H2}" Margin="0,0,0,12"/>
@@ -279,13 +294,15 @@
               <TextBlock Text="Shortcuts" Style="{StaticResource H2}" Margin="0,0,0,12"/>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                 <TextBlock Text="Show or hide the map" Style="{StaticResource Label}" Margin="0,0,24,8"/>
                 <Button x:Name="MapKeysButton" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the map"/>
                 <TextBlock Grid.Row="1" Text="Open the map search" Style="{StaticResource Label}" Margin="0,0,24,8"/>
                 <Button x:Name="SearchKeysButton" Grid.Row="1" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: open the map search"/>
                 <TextBlock Grid.Row="2" Text="Show or hide the translations" Style="{StaticResource Label}" Margin="0,0,24,8"/>
                 <Button x:Name="ChatKeysButton" Grid.Row="2" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the translations"/>
+                <TextBlock Grid.Row="3" Text="Write a reply" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="ReplyKeysButton" Grid.Row="3" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: write a reply"/>
               </Grid>
               <TextBlock x:Name="KeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
             </StackPanel>

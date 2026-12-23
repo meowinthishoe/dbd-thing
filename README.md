@@ -24,11 +24,16 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 | Ctrl+Alt+M | show or hide the map, also one that waits for the match |
 | Ctrl+Alt+F | open the map search |
 | Ctrl+Alt+T | show or hide the translations |
+| Ctrl+Alt+R | write a reply in another language |
 | F1 | 1v1: start or stop the clock |
 | F2 | 1v1: the other player |
 | F3 | 1v1: clear both clocks |
 
 You can pick other keys on the **Settings** page, and for the 1v1 on its own page. The three 1v1 keys are only taken from the game while the clocks are switched on.
+
+## Replying in another language
+
+Ctrl+Alt+R brings Lantern to the front with the cursor in the reply box on the **Home** page. The language is the one of the last message that was translated; you can pick another. Enter translates what you typed and copies it. Lantern also shows what the translation says in your own language, so you can check it. Then click into the game's chat and paste it with Ctrl+V: Lantern never types into the game. It uses the same key as the chat translation, and the shortcut does nothing during a match.
 
 ## 1v1
 
@@ -45,7 +50,7 @@ Both players run once as survivor, and the longer run wins the round. F1 starts 
 - **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation and the 1v1 clocks are off too, nothing is drawn over the game.
 - You can switch off automatic map reading and pick maps by hand. If chat translation is off too, the screen is never read.
 
-**What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic, only the new lines and only when one shows up in it, and only while the bar you type in ("Enter text...") is on the screen: Lantern recognises it by its shape, also just below the marked box, and cuts it off first. Nothing is sent during a match, in the main menu or on other screens. The Home page counts the pictures sent today and shows the last one (kept in memory only), and the Safety page lists every connection. When the Gemini model you picked is busy, the same picture goes to a second Gemini model with the same key; if you pay for your key, that one can cost more. On Gemini's free plan Google may use what you send to improve its products.
+**What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic, only the new lines and only when one shows up in it, and only while the bar you type in ("Enter text...") is on the screen: Lantern recognises it by its shape, also just below the marked box, and cuts it off first. Nothing is sent during a match, in the main menu or on other screens. A reply goes there as text, only when you press Enter or **Translate**. The Home page counts the requests of today and shows the last picture (kept in memory only), and the Safety page lists every connection. When the Gemini model you picked is busy, the same picture goes to a second Gemini model with the same key; if you pay for your key, that one can cost more. On Gemini's free plan Google may use what you send to improve its products.
 
 ## Settings
 

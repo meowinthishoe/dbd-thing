@@ -26,6 +26,9 @@ public interface IChatTranslator
 {
     Task<IReadOnlyList<ChatMessage>> ReadAsync(byte[] png, string targetLanguage, CancellationToken ct);
 
+    /// <summary>What the player wants to say, in another language.</summary>
+    Task<Reply> WriteAsync(string text, string to, string ownLanguage, CancellationToken ct);
+
     /// <summary>Checks the key without sending any picture; returns the usable models.</summary>
     Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct);
 }
@@ -257,7 +260,16 @@ public sealed class GeminiTranslator(HttpClient http, string key, string model) 
 
     private const string Base = "https://" + GuardedHandler.Gemini + "/v1beta/";
 
-    public async Task<IReadOnlyList<ChatMessage>> ReadAsync(byte[] png, string targetLanguage, CancellationToken ct)
+    public async Task<IReadOnlyList<ChatMessage>> ReadAsync(byte[] png, string targetLanguage, CancellationToken ct) =>
+        ChatPrompt.Parse(await AskAsync(ChatPrompt.Role, ChatPrompt.Schema(), ct,
+            new JsonObject { ["inlineData"] = new JsonObject { ["mimeType"] = "image/png", ["data"] = Convert.ToBase64String(png) } },
+            new JsonObject { ["text"] = ChatPrompt.Task(targetLanguage) }).ConfigureAwait(false));
+
+    public async Task<Reply> WriteAsync(string text, string to, string ownLanguage, CancellationToken ct) =>
+        ReplyPrompt.Parse(await AskAsync(ReplyPrompt.Role, ReplyPrompt.Schema(), ct,
+            new JsonObject { ["text"] = ReplyPrompt.Task(to, ownLanguage) }, new JsonObject { ["text"] = text }).ConfigureAwait(false));
+
+    private async Task<string> AskAsync(string role, JsonObject schema, CancellationToken ct, params JsonNode[] parts)
     {
         if (!ChatPrompt.IsModelName(model)) throw new TranslateException(TranslateProblem.BadModel, "Pick a model.");
         var safety = new JsonArray();        // chat contains insults; they should be translated, not blocked
@@ -265,23 +277,21 @@ public sealed class GeminiTranslator(HttpClient http, string key, string model) 
             safety.Add(new JsonObject { ["category"] = "HARM_CATEGORY_" + c, ["threshold"] = "BLOCK_NONE" });
         var body = new JsonObject
         {
-            ["systemInstruction"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = ChatPrompt.Role }) },
+            ["systemInstruction"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = role }) },
             ["contents"] = new JsonArray(new JsonObject
             {
                 ["role"] = "user",
-                ["parts"] = new JsonArray(
-                    new JsonObject { ["inlineData"] = new JsonObject { ["mimeType"] = "image/png", ["data"] = Convert.ToBase64String(png) } },
-                    new JsonObject { ["text"] = ChatPrompt.Task(targetLanguage) }),
+                ["parts"] = new JsonArray(parts),
             }),
             ["generationConfig"] = new JsonObject
             {
                 ["responseMimeType"] = "application/json",
-                ["responseJsonSchema"] = ChatPrompt.Schema(),
+                ["responseJsonSchema"] = schema,
             },
             ["safetySettings"] = safety,
         };
         using var doc = await ChatPrompt.SendAsync(http, Request(HttpMethod.Post, $"models/{model}:generateContent", body), ct).ConfigureAwait(false);
-        return ChatPrompt.Parse(ChatPrompt.Read(doc, AnswerText));
+        return ChatPrompt.Read(doc, AnswerText);
     }
 
     internal static string AnswerText(JsonElement root)
@@ -294,7 +304,7 @@ public sealed class GeminiTranslator(HttpClient http, string key, string model) 
                 .Select(p => p.TryGetProperty("text", out var t) ? t.GetString() : ""));
             if (text.Length > 0) return text;
         }
-        throw new TranslateException(TranslateProblem.Refused, "The service gave no answer for this picture.", TimeSpan.FromSeconds(15));
+        throw new TranslateException(TranslateProblem.Refused, "The service gave no answer to this.", TimeSpan.FromSeconds(15));
     }
 
     public async Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct)
@@ -334,40 +344,47 @@ public sealed class ClaudeTranslator(HttpClient http, string key, string model) 
     public const string DefaultModel = "claude-haiku-5-5";
     private const string Base = "https://" + GuardedHandler.Claude + "/v1/";
 
-    public async Task<IReadOnlyList<ChatMessage>> ReadAsync(byte[] png, string targetLanguage, CancellationToken ct)
+    public async Task<IReadOnlyList<ChatMessage>> ReadAsync(byte[] png, string targetLanguage, CancellationToken ct) =>
+        ChatPrompt.Parse(await AskAsync(ChatPrompt.Role, ChatPrompt.Schema(), ct,
+            new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/png", ["data"] = Convert.ToBase64String(png) },
+            },
+            new JsonObject { ["type"] = "text", ["text"] = ChatPrompt.Task(targetLanguage) }).ConfigureAwait(false));
+
+    public async Task<Reply> WriteAsync(string text, string to, string ownLanguage, CancellationToken ct) =>
+        ReplyPrompt.Parse(await AskAsync(ReplyPrompt.Role, ReplyPrompt.Schema(), ct,
+            new JsonObject { ["type"] = "text", ["text"] = ReplyPrompt.Task(to, ownLanguage) }, new JsonObject { ["type"] = "text", ["text"] = text }).ConfigureAwait(false));
+
+    private async Task<string> AskAsync(string role, JsonObject schema, CancellationToken ct, params JsonNode[] content)
     {
         if (!ChatPrompt.IsModelName(model)) throw new TranslateException(TranslateProblem.BadModel, "Pick a model.");
         var body = new JsonObject
         {
             ["model"] = model,
             ["max_tokens"] = 16000,
-            ["system"] = ChatPrompt.Role,
+            ["system"] = role,
             ["output_config"] = new JsonObject
             {
                 ["effort"] = "low",
-                ["format"] = new JsonObject { ["type"] = "json_schema", ["schema"] = ChatPrompt.Schema() },
+                ["format"] = new JsonObject { ["type"] = "json_schema", ["schema"] = schema },
             },
             ["messages"] = new JsonArray(new JsonObject
             {
                 ["role"] = "user",
-                ["content"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["type"] = "image",
-                        ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/png", ["data"] = Convert.ToBase64String(png) },
-                    },
-                    new JsonObject { ["type"] = "text", ["text"] = ChatPrompt.Task(targetLanguage) }),
+                ["content"] = new JsonArray(content),
             }),
         };
         using var doc = await ChatPrompt.SendAsync(http, Request(HttpMethod.Post, "messages", body), ct).ConfigureAwait(false);
-        return ChatPrompt.Parse(ChatPrompt.Read(doc, AnswerText));
+        return ChatPrompt.Read(doc, AnswerText);
     }
 
     internal static string AnswerText(JsonElement root)
     {
         var stop = root.TryGetProperty("stop_reason", out var s) ? s.GetString() : null;
         if (stop != "end_turn")
-            throw new TranslateException(TranslateProblem.Refused, "The service gave no answer for this picture.", TimeSpan.FromSeconds(15));
+            throw new TranslateException(TranslateProblem.Refused, "The service gave no answer to this.", TimeSpan.FromSeconds(15));
         var text = root.GetProperty("content").EnumerateArray()
             .Where(b => b.GetProperty("type").GetString() == "text").Select(b => b.GetProperty("text").GetString()).LastOrDefault();
         return text ?? throw new TranslateException(TranslateProblem.BadAnswer, "The service's answer could not be read.");
@@ -440,7 +457,7 @@ public static class ChatNotes
             : held is { } wait && wait > TimeSpan.Zero ? $"New text in the marked area. The next picture goes out in {Math.Ceiling(wait.TotalSeconds):0} s."
             : found == 0 ? "Reading the chat, but there were no messages in the last picture."
             : "Reading the chat.";
-        return $"{what} {sentToday} {(sentToday == 1 ? "picture" : "pictures")} sent today.";
+        return $"{what} {sentToday} {(sentToday == 1 ? "request" : "requests")} today.";
     }
 }
 

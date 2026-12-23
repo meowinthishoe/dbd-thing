@@ -267,6 +267,32 @@ internal static class SelfTest
             return "shown, counted, gone; while a clock runs: " + cost;
         });
 
+        await Check("reply", async () =>
+        {
+            game!.WindowState = WindowState.Minimized;
+            main.Add(new ChatMessage("Mika", "hyvä peli", "Finnish", "good game"));
+            Need((string)main.ReplyLanguageBox.SelectedItem == "Finnish", "language of the last message");
+            main.Add(new ChatMessage("Lin", "你好", "Chinese", "hello"));
+            Need((string)main.ReplyLanguageBox.SelectedItem == "Chinese (Simplified)", "language by another name");
+            main.ShowPage(4);
+            main.WindowState = WindowState.Minimized;
+            await Task.Delay(300);
+            main.OpenReply();
+            await Task.Delay(500);
+            Need(main.WindowState == WindowState.Normal && main.HomePage.IsVisible && main.ReplyBox.IsKeyboardFocused, $"not ready to type: {main.WindowState}, {main.HomePage.IsVisible}, {main.ReplyBox.IsKeyboardFocused}, {main.Engine.Where}");
+            main.ReplyBox.Text = "good game, that last chase was great";
+            main.ShowReply(new Reply("打得好，最后那次追逐太精彩了", "well played, that last chase was so exciting"), "Chinese (Simplified)");
+            Need(Clipboard.GetText() == main.ReplyText.Text, "not copied: " + main.ReplyNote.Text);
+            await Task.Delay(300);
+            Save(main.Root, Path.Combine(folder, "reply.png"));
+            main.OpenReply();
+            Need(main.ReplyBox.Text.Length == 0 && !main.ReplyResult.IsVisible, "the last one is still there");
+            try { await main.Engine.WriteReply("hi", "Russian"); Need(false, "without a key"); }
+            catch (TranslateException e) { Need(e.Problem == TranslateProblem.BadKey, e.Message); }
+            game.WindowState = WindowState.Normal;
+            return "opened by its shortcut, copied";
+        });
+
         await Check("nothing went online", () =>
         {
             var log = main.Engine.Log.Snapshot();

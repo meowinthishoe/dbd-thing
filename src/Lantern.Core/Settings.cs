@@ -34,6 +34,7 @@ public sealed class Settings
     public string ChatKeys { get; set; } = UsualChatKeys;
     public string SearchKeys { get; set; } = UsualSearchKeys;
     public const string UsualMapKeys = "Ctrl+Alt+M", UsualChatKeys = "Ctrl+Alt+T", UsualSearchKeys = "Ctrl+Alt+F";
+    public string ReplyKeys { get; set; } = "Ctrl+Alt+R";
 
     // 1v1
     public bool DuelOn { get; set; }                           // only then are its keys taken from other programs
@@ -127,7 +128,7 @@ public sealed class Settings
         ChatKeys = Shortcut.Parse(ChatKeys)?.ToString() ?? UsualChatKeys;
         SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;
         if (MapKeys == ChatKeys || MapKeys == SearchKeys || ChatKeys == SearchKeys) (MapKeys, ChatKeys, SearchKeys) = (UsualMapKeys, UsualChatKeys, UsualSearchKeys);
-        CheckDuel();
+        CheckNewerKeys();
         GeminiKey ??= "";
         ClaudeKey ??= "";
         GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? GeminiTranslator.DefaultModel : GeminiModel;
@@ -135,22 +136,23 @@ public sealed class Settings
         return this;
     }
 
-    private void CheckDuel()
+    private void CheckNewerKeys()
     {
         DuelNameA = Lobby.CleanName(DuelNameA);
         DuelNameB = Lobby.CleanName(DuelNameB);
         if (DuelPlace is not ("TopLeft" or "TopMiddle" or "TopRight")) DuelPlace = "TopMiddle";
         DuelSize = Math.Clamp(DuelSize, 5, 16);
-        // somebody may have picked F1 for the map long before there was a 1v1
+        // somebody may have picked one of these for the map long before there was a reply or a 1v1
         var used = new List<string> { MapKeys, ChatKeys, SearchKeys };
+        ReplyKeys = Free(ReplyKeys, ["Ctrl+Alt+R", "Ctrl+Alt+G", "Ctrl+Alt+Y", "Ctrl+Alt+H"]);
         DuelKeys = Free(DuelKeys);
         DuelSwitchKeys = Free(DuelSwitchKeys);
         DuelClearKeys = Free(DuelClearKeys);
 
-        string Free(string keys)
+        string Free(string keys, string[]? others = null)
         {
             var good = Shortcut.Parse(keys)?.ToString();
-            if (good is null || used.Contains(good)) good = Enumerable.Range(1, 11).Select(n => "F" + n).First(k => !used.Contains(k));
+            if (good is null || used.Contains(good)) good = (others ?? [.. Enumerable.Range(1, 11).Select(n => "F" + n)]).First(k => !used.Contains(k));
             used.Add(good);
             return good;
         }

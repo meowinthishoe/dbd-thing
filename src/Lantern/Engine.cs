@@ -466,6 +466,22 @@ internal sealed class Engine : IDisposable
         _history.Clear();
     }
 
+    /// <summary>What the player typed on the Home page, in the language of the others. Works without the chat being watched.</summary>
+    /// <exception cref="TranslateException">With a sentence for the user.</exception>
+    public async Task<Reply> WriteReply(string text, string to)
+    {
+        if (StoredKey.Length == 0) throw new TranslateException(TranslateProblem.BadKey, "Add an API key on the Chat page first.");
+        if (Budget.DayIsUsedUp(DateTime.Now)) throw new TranslateException(TranslateProblem.Limit, $"Daily limit of {Settings.DailyLimit} reached. Continues tomorrow.");
+        var (key, own) = (Vault.Open(StoredKey), Settings.Language);
+        var (first, second) = (Translator(key), BackupName is { } backup ? new GeminiTranslator(_http, key, backup) : null);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        Budget.Sent(DateTime.Now);
+        try { return (await _backup.AskAsync(first, second, t => t.WriteAsync(text, to, own, limit.Token), () => true, () => DateTime.Now)).Answer; }
+        catch (OperationCanceledException) when (!_stop.IsCancellationRequested) { throw new TranslateException(TranslateProblem.NoConnection, "The service took too long."); }
+        finally { SaveSoon(); }
+    }
+
     public void ToggleChat()
     {
         _chatHidden = !_chatHidden;

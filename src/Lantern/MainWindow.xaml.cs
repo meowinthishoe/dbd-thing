@@ -50,7 +50,7 @@ public sealed record PlayerRow(string Id, string Name, string Role, Visibility C
 
 public partial class MainWindow : Window
 {
-    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3, DuelKey = 4, DuelSwitchKey = 5, DuelClearKey = 6;
+    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3, DuelKey = 4, DuelSwitchKey = 5, DuelClearKey = 6, ReplyKeyId = 7;
     private readonly PlacePad _pad = new();
     private readonly DuelBoard _board = new();
     private readonly Engine _engine;
@@ -72,6 +72,8 @@ public partial class MainWindow : Window
         Messages.ItemsSource = _messages;
         NetList.ItemsSource = _net;
         LanguageBox.ItemsSource = Settings.Languages;
+        ReplyLanguageBox.ItemsSource = _replyLanguages;
+        ReplyLanguageBox.SelectedItem = "English";
         MapList.ItemsSource = _shown;
         PadHost.Child = _pad;
         DuelHost.Child = _board;
@@ -146,6 +148,7 @@ public partial class MainWindow : Window
             [
                 new(MapKey, MapKeysButton, s.MapKeys, k => s.MapKeys = k), new(ChatKey, ChatKeysButton, s.ChatKeys, k => s.ChatKeys = k),
                 new(SearchKeyId, SearchKeysButton, s.SearchKeys, k => s.SearchKeys = k),
+                new(ReplyKeyId, ReplyKeysButton, s.ReplyKeys, k => s.ReplyKeys = k),
                 new(DuelKey, DuelKeysButton, s.DuelKeys, k => s.DuelKeys = k, s.DuelOn), new(DuelSwitchKey, DuelSwitchKeysButton, s.DuelSwitchKeys, k => s.DuelSwitchKeys = k, s.DuelOn),
                 new(DuelClearKey, DuelClearKeysButton, s.DuelClearKeys, k => s.DuelClearKeys = k, s.DuelOn),
             ];
@@ -170,6 +173,7 @@ public partial class MainWindow : Window
         MapKeysHint.Text = _engine.Settings.MapKeys;
         ChatKeysHint.Text = _engine.Settings.ChatKeys;
         SearchHint.Text = $"Search: a few letters of the map or realm, then Enter  ({_engine.Settings.SearchKeys})";
+        if (!_replied) ReplyNote.Text = ReplyHint;
         KeysNote.Text = taken.Count == 0 ? "" : $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Pick other keys on the {(taken.Any(DuelHas) ? "1v1" : "Settings")} page.";
         KeysNote.Visibility = taken.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         KeysState.Text = "They work while you play. Click one to change it.";
@@ -237,6 +241,7 @@ public partial class MainWindow : Window
         if (w == MapKey) _engine.ToggleMap();
         if (w == ChatKey) _engine.ToggleChat();
         if (w == SearchKeyId) OpenSearch();
+        if (w == ReplyKeyId) OpenReply();
         if (w == DuelKey) _engine.ChangeDuel(d => d.StartOrStop());
         if (w == DuelSwitchKey) _engine.ChangeDuel(d => d.Switch());
         if (w == DuelClearKey) _engine.ChangeDuel(d => d.Clear());
@@ -316,6 +321,73 @@ public partial class MainWindow : Window
         else _messages.Insert(0, new MessageRow(m.Player, m.Foreign ? m.Translation : m.Original,
             m.Foreign ? $"{DateTime.Now:HH:mm}   {m.Language}: {m.Original}" : $"{DateTime.Now:HH:mm}"));
         while (_messages.Count > 200) _messages.RemoveAt(_messages.Count - 1);
+        // the next reply most likely goes to whoever wrote last, but not while one is being written
+        if (m is { Foreign: true, IsName: false } && (_replied || ReplyBox.Text.Trim().Length == 0) && ReplyPrompt.Language(m.Language) is { } language) ReplyIn(language);
+    }
+
+    // ---------------------------------------------------------------- reply
+
+    private readonly ObservableCollection<string> _replyLanguages = [.. Settings.Languages];
+    private bool _replied;                                      // the box holds something that is done with
+    private bool _replying;
+
+    private string ReplyHint => $"{_engine.Settings.ReplyKeys} opens this while you play. Enter translates and copies it, then you paste it into the game's chat yourself.";
+
+    private void ReplyIn(string language)
+    {
+        if (!_replyLanguages.Contains(language)) _replyLanguages.Add(language);
+        ReplyLanguageBox.SelectedItem = language;
+    }
+
+    /// <summary>Brings Lantern to the front, ready to type. Not in the middle of a match, where it would only be in the way.</summary>
+    internal void OpenReply()
+    {
+        if (_engine.Where == Scene.Kind.Match) { ReplyNote.Text = $"{_engine.Settings.ReplyKeys} waits until the match is over."; return; }
+        if (_replied) { ReplyBox.Clear(); _replied = false; }
+        if (!_replying && ReplyBox.Text.Length == 0) { ReplyResult.Visibility = Visibility.Collapsed; ReplyNote.Text = ReplyHint; }
+        ShowPage(0);
+        Reveal();
+        UpdateLayout();
+        ReplyBox.BringIntoView();
+        ReplyBox.Focus();
+        ReplyBox.SelectAll();
+    }
+
+    private void ReplyTyped(object sender, TextChangedEventArgs e) => _replied = false;
+
+    private void ReplyKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        ReplyClicked(sender, e);
+    }
+
+    private async void ReplyClicked(object sender, RoutedEventArgs e)
+    {
+        var text = ReplyBox.Text.Trim();
+        if (_replying || text.Length == 0 || ReplyLanguageBox.SelectedItem is not string to) return;
+        _replying = true;
+        ReplyButton.IsEnabled = false;
+        ReplyResult.Visibility = Visibility.Collapsed;
+        ReplyNote.Text = "Translating…";
+        try { ShowReply(await _engine.WriteReply(text, to), to); }
+        catch (TranslateException x) { ReplyNote.Text = x.Message; }
+        catch (OperationCanceledException) { }                  // Lantern closes
+        finally { _replying = false; ReplyButton.IsEnabled = true; }
+    }
+
+    internal void ShowReply(Reply reply, string to)
+    {
+        ReplyText.Text = reply.Text;
+        ReplyBack.Text = reply.Back.Length > 0 ? $"It says: {reply.Back}" : "";
+        ReplyResult.Visibility = Visibility.Visible;
+        _replied = true;
+        try
+        {
+            Clipboard.SetText(reply.Text);
+            ReplyNote.Text = $"Copied, in {to}. Click into the game's chat and press Ctrl+V.";
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { ReplyNote.Text = "Another program holds the clipboard. Mark the text above and press Ctrl+C."; }
     }
 
     /// <summary>Exactly what went to the service, so a badly marked area can be seen.</summary>
