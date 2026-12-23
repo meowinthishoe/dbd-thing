@@ -165,11 +165,11 @@ public static class ChatPrompt
             try { doc = JsonDocument.Parse(body); } catch (JsonException) { }
             if (response.IsSuccessStatusCode)
                 return doc ?? throw new TranslateException(TranslateProblem.BadAnswer, "The service's answer could not be read.");
-            using (doc) throw Problem(response, body);
+            using (doc) throw Problem(response, body, request.RequestUri?.Host == GuardedHandler.Claude ? "Claude" : "Gemini");
         }
     }
 
-    private static TranslateException Problem(HttpResponseMessage response, string body)
+    private static TranslateException Problem(HttpResponseMessage response, string body, string service)
     {
         var retry = response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow) ?? RetryDelay(body);
         return response.StatusCode switch
@@ -184,8 +184,10 @@ public static class ChatPrompt
                 new(TranslateProblem.Limit, "The service's limit is reached for now.", retry ?? TimeSpan.FromSeconds(60)),
             HttpStatusCode.NotFound =>
                 new(TranslateProblem.BadModel, "The service does not know this model. Test the key and pick another one."),
+            HttpStatusCode.ServiceUnavailable or (HttpStatusCode)529 =>
+                new(TranslateProblem.Busy, $"{service} is overloaded.", retry ?? TimeSpan.FromSeconds(20)),
             >= HttpStatusCode.InternalServerError =>
-                new(TranslateProblem.Busy, "The service is busy.", retry ?? TimeSpan.FromSeconds(20)),
+                new(TranslateProblem.Busy, $"{service} is not working right now ({(int)response.StatusCode}).", retry ?? TimeSpan.FromSeconds(20)),
             _ => new(TranslateProblem.Refused, $"The service refused the request ({(int)response.StatusCode}).", TimeSpan.FromSeconds(60)),
         };
     }
@@ -213,6 +215,11 @@ public static class ChatPrompt
 public sealed class GeminiTranslator(HttpClient http, string key, string model) : IChatTranslator
 {
     public const string DefaultModel = "gemini-flash-lite-latest";
+    private const string Bigger = "gemini-flash-latest";
+
+    /// <summary>The model to ask when this one is busy: the other size, with the same key and a free limit of its own.</summary>
+    public static string BackupFor(string model) => model.Contains("lite", StringComparison.Ordinal) ? Bigger : DefaultModel;
+
     private const string Base = "https://" + GuardedHandler.Gemini + "/v1beta/";
 
     public async Task<IReadOnlyList<ChatMessage>> ReadAsync(byte[] png, string targetLanguage, CancellationToken ct)
@@ -374,6 +381,21 @@ public static class ChatNotes
         1 => $"{service} found 1 message in it.",
         _ => $"{service} found {messages} messages in it.",
     };
+
+    /// <summary>Which model read the picture, and why it was not the usual one.</summary>
+    public static string ReadBy(string model, string? busy) =>
+        busy is null ? $"Read by {model}." : $"Read by the backup model {model}, because {busy} was busy.";
+
+    /// <summary>What to say after a problem; null once it says nothing any more.</summary>
+    /// <param name="newText">There is a line to send, so there will be another try.</param>
+    /// <param name="wait">How long until a picture may go out again.</param>
+    public static string? Trouble(string problem, bool newText, TimeSpan wait)
+    {
+        if (wait <= TimeSpan.Zero) return newText ? $"{problem} Trying again now." : null;
+        if (!newText) return problem;
+        var seconds = Math.Ceiling(wait.TotalSeconds);
+        return $"{problem} Trying again in {(seconds < 120 ? $"{seconds:0} s" : $"{Math.Ceiling(seconds / 60):0} min")}.";
+    }
 
     /// <param name="found">Messages in the last answer; null when there was none yet.</param>
     /// <param name="held">How long a new line still has to wait; null when there is no new line.</param>

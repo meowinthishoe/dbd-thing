@@ -60,6 +60,7 @@ public class ChatTests
     [InlineData(403, "{}", TranslateProblem.BadKey, null)]
     [InlineData(429, """{"error":{"details":[{"@type":"x"},{"retryDelay":"23s"}]}}""", TranslateProblem.Limit, 23.0)]
     [InlineData(503, "not json", TranslateProblem.Busy, 20.0)]
+    [InlineData(500, "{}", TranslateProblem.Busy, 20.0)]
     [InlineData(404, "{}", TranslateProblem.BadModel, null)]
     [InlineData(200, "not json", TranslateProblem.BadAnswer, null)]
     [InlineData(200, """{"promptFeedback":{"blockReason":"SAFETY"}}""", TranslateProblem.Refused, 15.0)]
@@ -206,6 +207,129 @@ public class ChatTests
         Assert.StartsWith("Reading the chat, but there were no messages", ChatNotes.Reading(true, 0, null, 2));
         Assert.Contains("goes out in 13 s.", ChatNotes.Reading(true, 0, TimeSpan.FromSeconds(12.2), 2));
         Assert.StartsWith("No chat text", ChatNotes.Reading(false, 0, null, 2));
+    }
+
+    [Fact]
+    public void A_problem_says_when_it_is_tried_again_and_goes_away()
+    {
+        Assert.Equal("Gemini is overloaded. Trying again in 40 s.", ChatNotes.Trouble("Gemini is overloaded.", true, TimeSpan.FromSeconds(39.2)));
+        Assert.Equal("X. Trying again in 4 min.", ChatNotes.Trouble("X.", true, TimeSpan.FromSeconds(240)));
+        Assert.Equal("X. Trying again now.", ChatNotes.Trouble("X.", true, TimeSpan.Zero));
+        Assert.Equal("X.", ChatNotes.Trouble("X.", false, TimeSpan.FromSeconds(5)));
+        Assert.Null(ChatNotes.Trouble("X.", false, TimeSpan.Zero));
+    }
+
+    // --- the backup model ---------------------------------------------------------------------------
+
+    private const string Lite = GeminiTranslator.DefaultModel, Flash = "gemini-flash-latest";
+    private static readonly string Read = JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = Messages } } } } } });
+
+    private sealed class Pair
+    {
+        public DateTime Now = new(2026, 12, 23, 12, 0, 0);
+        public int First = 503, Second = 200;
+        public bool Wanted = true;
+        public RequestBudget Budget;
+        public BackupModel Backup;
+        private readonly Fake _fake;
+        private readonly HttpClient _http;
+
+        public Pair(int perDay = 100)
+        {
+            Budget = new RequestBudget(TimeSpan.FromSeconds(6), perDay);
+            Backup = new BackupModel(Budget);
+            _fake = new Fake((r, _) =>
+            {
+                var status = r.RequestUri!.AbsolutePath.Contains(Lite) ? First : Second;
+                return Json(status == 200 ? Read : "{}", (HttpStatusCode)status);
+            });
+            _http = Guarded(_fake);
+        }
+
+        public string Asked => string.Join(" ", _fake.Calls.Select(c => c.Request.RequestUri!.AbsolutePath.Split('/')[^1].Split(':')[0]));
+
+        public Task<(IReadOnlyList<ChatMessage> Seen, bool ByBackup)> Ask(bool hasBackup = true)
+        {
+            _fake.Calls.Clear();
+            Budget.Sent(Now);
+            return Backup.ReadAsync(new GeminiTranslator(_http, "k", Lite), hasBackup ? new GeminiTranslator(_http, "k", Flash) : null,
+                [1], "English", () => Wanted, () => Now, default);
+        }
+
+        public async Task<string> Fails(bool hasBackup = true) => (await Assert.ThrowsAsync<TranslateException>(() => Ask(hasBackup))).Message;
+    }
+
+    [Fact]
+    public async Task A_busy_model_is_replaced_for_this_picture_only()
+    {
+        Assert.Equal(Flash, GeminiTranslator.BackupFor(Lite));
+        Assert.Equal(Lite, GeminiTranslator.BackupFor("gemini-9-flash"));
+
+        var p = new Pair();
+        var (seen, byBackup) = await p.Ask();
+        Assert.True(byBackup);
+        Assert.Equal(2, seen.Count);
+        Assert.Equal($"{Lite} {Flash}", p.Asked);
+        Assert.Equal(2, p.Budget.Used);                             // both count for the day
+        p.First = 200;
+        Assert.False((await p.Ask()).ByBackup);
+        Assert.Equal(Lite, p.Asked);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(403)]
+    [InlineData(404)]
+    [InlineData(429)]
+    public async Task Only_a_busy_model_is_replaced(int status)
+    {
+        var p = new Pair { First = status };
+        await p.Fails();
+        Assert.Equal(Lite, p.Asked);
+    }
+
+    [Fact]
+    public async Task The_backup_is_not_asked_unasked()
+    {
+        var p = new Pair { Wanted = false };                        // switched off or in a match meanwhile
+        Assert.Equal("Gemini is overloaded.", await p.Fails());
+        Assert.Equal(Lite, p.Asked);
+
+        p = new Pair();
+        await p.Fails(hasBackup: false);                            // as with Claude
+        Assert.Equal(Lite, p.Asked);
+
+        p = new Pair(perDay: 1);                                    // the day's last request is gone
+        await p.Fails();
+        Assert.Equal(Lite, p.Asked);
+    }
+
+    [Fact]
+    public async Task A_used_up_backup_rests_for_a_while()
+    {
+        var p = new Pair { Second = 429 };
+        const string both = "Gemini is overloaded. The backup model's limit is reached.";
+        Assert.Equal(both, await p.Fails());
+        p.Now = p.Now.AddMinutes(9);
+        Assert.Equal(both, await p.Fails());
+        Assert.Equal(Lite, p.Asked);
+        p.Now = p.Now.AddMinutes(2);
+        await p.Fails();
+        Assert.Equal($"{Lite} {Flash}", p.Asked);
+        p.Backup.Reset();                                           // another key
+        p.Second = 200;
+        Assert.True((await p.Ask()).ByBackup);
+    }
+
+    [Fact]
+    public async Task When_both_are_busy_both_are_tried_again()
+    {
+        var p = new Pair { Second = 503 };
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal("Gemini is overloaded. The backup model is busy, too.", await p.Fails());
+            Assert.Equal($"{Lite} {Flash}", p.Asked);
+        }
     }
 
     [Fact]

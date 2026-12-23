@@ -327,7 +327,8 @@ public partial class MainWindow : Window
         AreaState.Text = s.ChatArea.IsUsable ? "Marked. Do it again if lines are cut off or you moved the chat." : "Open the game with the chat visible, then drag a box around it.";
         ServiceNote.Text = s.Service == "claude"
             ? "Needs an API key from the Claude Console. The key is billed separately from a Claude plan. Max and Ultra plans include monthly API credit you can link under Settings > Billing on claude.ai; Free and Pro do not."
-            : "Free key from Google AI Studio, no card needed. On the free tier Google may use what you send to improve its products.";
+            : "Free key from Google AI Studio, no card needed. On the free tier Google may use what you send to improve its products. " +
+              $"When the model you pick is busy, {GeminiTranslator.BackupFor(s.GeminiModel)} is asked instead, with the same key.";
         KeyState.Text = _engine.StoredKey.Length > 0 ? "A key is saved, encrypted by Windows for your account." : "No key saved yet.";
         KeyState.Foreground = Look.Quiet;
     }

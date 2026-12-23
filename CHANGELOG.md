@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.6 - 2026-12-23
+
+- Chat: when the Gemini model is busy, a second one is asked right away with the same key: gemini-flash-latest, or gemini-flash-lite-latest if you picked another model than a Flash-Lite one. The next message starts with your model again. Claude has no second model, because it would cost more.
+- Chat: "The service is busy" now says which service has the problem and when Lantern tries again, and it goes away once there is nothing left to send.
+- The Home page shows which model read the last picture.
+
 ## 0.13.5 - 2026-12-22
 
 - Chat: what was translated once is not translated again while Lantern is open. The chat and the names of a party are remembered from match to match, no longer only until the next one starts.

@@ -40,6 +40,7 @@ internal sealed class Engine : IDisposable
     public NetLog Log { get; } = new();
     public CalloutLibrary Library { get; private set; }
     public RequestBudget Budget { get; }
+    private readonly BackupModel _backup;
     public Places Places { get; }
     private string SettingsPath => Places.SettingsFile(Places.SettingsFolder);
     public bool CanRead => _reader.Available;
@@ -62,6 +63,7 @@ internal sealed class Engine : IDisposable
         MapCatalog.Learn(Library.Index.Maps);
         Budget = new RequestBudget(TimeSpan.FromSeconds(6.5), Settings.DailyLimit);     // about 9 a minute, inside the free limits
         Budget.Restore(Settings.UsedDay, Settings.UsedCount);
+        _backup = new BackupModel(Budget);
         _http = GuardedHandler.CreateClient(Log);
     }
 
@@ -386,11 +388,15 @@ internal sealed class Engine : IDisposable
         ? new ClaudeTranslator(_http, key, Settings.ClaudeModel)
         : new GeminiTranslator(_http, key, Settings.GeminiModel);
 
+    /// <summary>Only for Gemini: Claude's next model costs more, and that is not decided here.</summary>
+    private string? BackupName => Settings.Service == "claude" ? null : GeminiTranslator.BackupFor(Settings.GeminiModel);
+
     /// <param name="again">Another area or language: what is on the screen is read again. Otherwise it is not paid for twice.</param>
     public void ChatChanged(bool again = true)
     {
         _round++;
         _keyProblem = _trouble = null;
+        _backup.Reset();
         Budget.NewScreen();
         if (!again) return;
         _memory++;
@@ -437,7 +443,9 @@ internal sealed class Engine : IDisposable
             return (marked.Part(0, 0, area.Width, rows), _watch.Look(GrayImage.FromBgraMin(marked.Bgra, marked.Width, marked.Height, marked.Stride), rows));
         });
         if (!Settings.ChatOn || Settings.ChatArea != marked) return;        // switched off or marked anew while the picture was taken
-        if (_trouble is not null) ChatStatus?.Invoke(Light.Trouble, _trouble);
+        var trouble = _trouble is null ? null : ChatNotes.Trouble(_trouble, changed, Budget.Wait(DateTime.Now));
+        if (trouble is null) _trouble = null;                               // the wait is over and nothing is left to send
+        if (trouble is not null) ChatStatus?.Invoke(Light.Trouble, trouble);
         else if (shot is null) ChatStatus?.Invoke(Light.Waiting, "Waiting for the chat. Nothing is sent while its bar for typing is not on the screen.");
         else ChatStatus?.Invoke(_found == 0 ? Light.Waiting : Light.On, ChatNotes.Reading(_watch.HasText, _found, changed ? Budget.Wait(DateTime.Now) : null, Budget.Used));
         // Looked away while the picture was taken? Then it may show something else: never send it.
@@ -458,12 +466,20 @@ internal sealed class Engine : IDisposable
         try
         {
             Budget.Sent(DateTime.Now);
-            var translator = Translator(Vault.Open(StoredKey));
+            var key = Vault.Open(StoredKey);
+            var translator = Translator(key);
+            var (model, backup) = (Settings.Service == "claude" ? Settings.ClaudeModel : Settings.GeminiModel, BackupName);
+            var second = backup is null ? null : new GeminiTranslator(_http, key, backup);
             var png = await Task.Run(shot.ToPng);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             limit.CancelAfter(TimeSpan.FromSeconds(30));
             IReadOnlyList<ChatMessage> seen;
-            try { seen = await translator.ReadAsync(png, Settings.Language, limit.Token); }
+            bool byBackup;
+            try
+            {
+                (seen, byBackup) = await _backup.ReadAsync(translator, second, png, Settings.Language,
+                    () => round == _round && _scene.ChatPossible(DateTime.Now), () => DateTime.Now, limit.Token);
+            }
             catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
             {
                 throw new TranslateException(TranslateProblem.NoConnection, "The service took too long.");
@@ -471,7 +487,8 @@ internal sealed class Engine : IDisposable
             if (memory != _memory) return;                      // the same text is sent again for the new settings
             _trouble = null;
             _found = seen.Count;
-            PictureSent?.Invoke(shot, ChatNotes.Picture(service, seen.Count(m => !m.IsName), seen.Count(m => m.IsName)));
+            PictureSent?.Invoke(shot, ChatNotes.Picture(service, seen.Count(m => !m.IsName), seen.Count(m => m.IsName)) + " " +
+                ChatNotes.ReadBy(byBackup ? backup! : model, byBackup ? model : null));
             var fresh = _history.Add(seen, onlyNew);
             Budget.Answered(DateTime.Now, fresh.Count > 0);
             foreach (var m in fresh)
@@ -491,7 +508,7 @@ internal sealed class Engine : IDisposable
             PictureSent?.Invoke(shot, e.Message);
             if (e.Problem is TranslateProblem.BadKey or TranslateProblem.BadModel) _keyProblem = e.Message;
             else Budget.Refused(DateTime.Now, e.RetryAfter);
-            ChatStatus?.Invoke(Light.Trouble, e.Message);
+            ChatStatus?.Invoke(Light.Trouble, e.Message);       // the next look says when it is tried again
         }
         catch (OperationCanceledException) { }                  // Lantern closes
         catch (Exception e) { Trace(e); }
