@@ -91,6 +91,14 @@ public class ComfortTests
         }
         list.Like([]);
         Assert.Empty(list);
+
+        // the search is cleared: only the ones that were on top move
+        list.Like([all[20], all[25], all[9], .. all.Where((_, i) => i is not (20 or 25 or 9))]);
+        var steps = 0;
+        list.CollectionChanged += (_, _) => steps++;
+        list.Like(all);
+        Assert.Equal(all, list);
+        Assert.InRange(steps, 1, 6);
     }
 
     [Fact]

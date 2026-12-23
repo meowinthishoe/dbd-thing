@@ -61,7 +61,6 @@ jobs:
           if (-not $done) { $p.Kill(); throw 'self-test did not finish' }
           if ($p.ExitCode) { throw "self-test: $($p.ExitCode)" }
 
-          foreach ($f in 'maps', 'settings', 'overlay', 'home') { "IMG $f " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:GITHUB_WORKSPACE\selftest\$f.png")) }
           # the self-test's drawings stand in for the clocks, so that builds do not load them from the site every time
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lantern" | Out-Null
           Copy-Item -Recurse selftest/data/callouts "$env:LOCALAPPDATA\Lantern\callouts"
