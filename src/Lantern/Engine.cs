@@ -199,6 +199,8 @@ internal sealed class Engine : IDisposable
                 if (forButton) signs = signs with { Button = MenuWords.Any(await ReadArea(game, Area.MenuButton, hard: false)) };
                 else signs = signs with { MainMenu = MenuWords.Main(lines) || MenuWords.Main(await ReadArea(game, Area.MainMenu, hard: false)) };
             }
+            // gone to the back or minimized meanwhile? Then this may have been read from another window: it says nothing
+            if (GameWindow.Find()?.InFront != true) return;
             var before = _scene.Now;
             if (_scene.See(signs, DateTime.Now))
             {

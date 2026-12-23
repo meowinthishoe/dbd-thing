@@ -578,7 +578,8 @@ public partial class MainWindow : Window
     private void ShowFound()
     {
         var found = MapSearch.Find(Search.Text).Select(m => _rows.GetValueOrDefault(m.Id)).OfType<MapRow>().ToList();
-        var others = _rows.Values.Except(found).ToList();
+        // hidden ones stay in the order they are in: putting them in another one takes time and nobody sees it
+        var others = _shown.Where(r => _rows.GetValueOrDefault(r.Map.Id) == r).Concat(_rows.Values).Except(found).ToList();
         foreach (var r in found) r.Fits = Visibility.Visible;
         foreach (var r in others) r.Fits = Visibility.Collapsed;
         _found = found.Count;
