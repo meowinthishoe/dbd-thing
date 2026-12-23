@@ -238,14 +238,16 @@
             <StackPanel>
               <TextBlock Text="Players" Style="{StaticResource H2}" Margin="0,0,0,12"/>
               <Grid HorizontalAlignment="Left">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="220"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                <TextBox x:Name="DuelNameABox" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 1"/>
-                <Button Grid.Column="1" Content="+1" Tag="0" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 1"/>
-                <Button Grid.Column="2" Content="−1" Tag="0-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 1"/>
-                <TextBox x:Name="DuelNameBBox" Grid.Row="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 2"/>
-                <Button Grid.Row="1" Grid.Column="1" Content="+1" Tag="1" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 2"/>
-                <Button Grid.Row="1" Grid.Column="2" Content="−1" Tag="1-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 2"/>
+                <TextBlock Text="Player 1" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                <TextBox x:Name="DuelNameABox" Grid.Column="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 1"/>
+                <Button Grid.Column="2" Content="+1" Tag="0" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 1"/>
+                <Button Grid.Column="3" Content="−1" Tag="0-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 1"/>
+                <TextBlock Grid.Row="1" Text="Player 2" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                <TextBox x:Name="DuelNameBBox" Grid.Row="1" Grid.Column="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 2"/>
+                <Button Grid.Row="1" Grid.Column="2" Content="+1" Tag="1" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 2"/>
+                <Button Grid.Row="1" Grid.Column="3" Content="−1" Tag="1-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 2"/>
               </Grid>
               <TextBlock Style="{StaticResource Body}" FontSize="13" Text="The names stay on this PC. The score counts by itself; correct it here when a clock was stopped at the wrong moment."/>
             </StackPanel>
