@@ -24,12 +24,15 @@ public static class Phrases
 
     public static List<Phrase> Usual() => [new() { Text = "good game, well played" }, new() { Text = "one more?" }, new() { Text = "that was fun, thanks" }];
 
-    /// <returns>false when it is there already, empty, or there are enough.</returns>
+    /// <summary>Not when it is there already, empty, or there are enough.</summary>
+    public static bool CanAdd(List<Phrase> all, string text) =>
+        Line(text) is { Length: > 0 } line && all.Count < Most && !all.Any(p => string.Equals(p.Text, line, StringComparison.OrdinalIgnoreCase));
+
+    /// <returns>false when it cannot be added.</returns>
     public static bool Add(List<Phrase> all, string text, string? to = null, string own = "", Reply? reply = null)
     {
-        text = Line(text);
-        if (text.Length == 0 || all.Count >= Most || all.Any(p => string.Equals(p.Text, text, StringComparison.OrdinalIgnoreCase))) return false;
-        var phrase = new Phrase { Text = text };
+        if (!CanAdd(all, text)) return false;
+        var phrase = new Phrase { Text = Line(text) };
         if (to is not null && reply is not null) phrase.Keep(to, own, reply);
         all.Add(phrase);
         return true;

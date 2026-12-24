@@ -120,6 +120,7 @@ public partial class MainWindow : Window
         _engine.DuelTaken += FillDuel;
         _engine.TimersShown += ShowTimers;
         _engine.GameSeen += _ => { if (SetupCard.IsVisible) ShowSetup(); };
+        _engine.GameSeen += LendKeys;
         _engine.Log.Added += e => Dispatcher.BeginInvoke(() =>
         {
             NoNet.Visibility = Visibility.Collapsed;
@@ -207,7 +208,31 @@ public partial class MainWindow : Window
         DuelKeysState.Text = where.Contains("1v1") ? KeysNote.Text : "They work while the clocks are switched on. Click one to change it.";
         TimerKeysState.Text = where.Contains("Timers") ? KeysNote.Text : "The keys work while the timers are switched on. Click one to change it.";
         _taken = taken;
+        if (_lent) foreach (var k in KeysToLend) Native.UnregisterHotKey(h, k.Id);
         return taken;
+    }
+
+    private bool _lent;                                         // the F keys alone, to the program in front
+
+    private IEnumerable<KeyFor> KeysToLend => Shortcuts.Where(k => k.Used && Shortcut.Parse(k.Keys) is { Alone: true });
+
+    /// <summary>With every look for the game: gives the F keys to the program in front, or takes them back.</summary>
+    private void LendKeys(bool gameRuns)
+    {
+        if (_newKeys is not null) return;                       // none is taken while new ones are pressed
+        var ours = Application.Current.Windows.OfType<Window>().Any(w => w.IsActive);
+        var lend = KeysToLend.Any(k => Shortcut.Parse(k.Keys)!.LeftToOthers(_engine.Settings.LendKeys, gameRuns, _engine.GameInFront, ours));
+        if (lend == _lent) return;
+        _lent = lend;
+        var h = new WindowInteropHelper(this).Handle;
+        var failed = _taken.Count > 0;
+        foreach (var k in KeysToLend)
+        {
+            var s = Shortcut.Parse(k.Keys)!;
+            if (lend) Native.UnregisterHotKey(h, k.Id);
+            else failed |= !Native.RegisterHotKey(h, k.Id, s.Modifiers | Native.ModNoRepeat, s.Code);
+        }
+        if (failed && !lend) UseKeys();                         // says which
     }
 
     private IReadOnlyList<string> _taken = [];
@@ -429,20 +454,22 @@ public partial class MainWindow : Window
         ReplyButton.IsEnabled = PhraseList.IsEnabled = false;
         ReplyResult.Visibility = Visibility.Collapsed;
         ReplyNote.Text = "Translating…";
-        try { ShowReply(await _engine.WriteReply(text, to), to); }
+        var own = _engine.Settings.Language;
+        try { ShowReply(await _engine.WriteReply(text, to), text, to, own); }
         catch (TranslateException x) { ReplyNote.Text = x.Message; }
         catch (OperationCanceledException) { }                  // Lantern closes
         finally { _replying = false; ReplyButton.IsEnabled = PhraseList.IsEnabled = true; }
     }
 
-    internal void ShowReply(Reply reply, string to)
+    /// <param name="text">What was translated: by now something else may be in the box.</param>
+    internal void ShowReply(Reply reply, string text, string to, string own)
     {
         ReplyText.Text = reply.Text;
         ReplyBack.Text = reply.Back.Length > 0 ? $"It says: {reply.Back}" : "";
         ReplyResult.Visibility = Visibility.Visible;
-        KeepPhraseButton.Visibility = _engine.Settings.Phrases is { Count: < Phrases.Most } all && !all.Any(p => p.Text == ReplyBox.Text.Trim()) ? Visibility.Visible : Visibility.Collapsed;
-        _replied = true;
-        (_reply, _replyTo) = (reply, to);
+        KeepPhraseButton.Visibility = Phrases.CanAdd(_engine.Settings.Phrases ?? [], text) ? Visibility.Visible : Visibility.Collapsed;
+        _replied = ReplyBox.Text.Trim() == text;                // if not, the next one is being written
+        _reply = (reply, text, to, own);
         try
         {
             Clipboard.SetText(reply.Text);
@@ -451,8 +478,7 @@ public partial class MainWindow : Window
         catch (System.Runtime.InteropServices.ExternalException) { ReplyNote.Text = "Another program holds the clipboard. Mark the text above and press Ctrl+C."; }
     }
 
-    private Reply? _reply;                                      // the one that is shown, and its language
-    private string _replyTo = "";
+    private (Reply Reply, string Text, string To, string Own)? _reply;      // the one that is shown, and what it was made from
 
     private readonly List<(Phrase Phrase, Button Button)> _phraseKeys = [];
 
@@ -534,15 +560,15 @@ public partial class MainWindow : Window
             : lines.Any(l => l.State == SetupState.Wrong) ? "Red needs you, yellow waits for the game. This list follows by itself." : "Yellow waits for the game. This list follows by itself.";
     }
 
-    private void KeepPhraseClicked(object sender, RoutedEventArgs e)
+    internal void KeepPhraseClicked(object sender, RoutedEventArgs e)
     {
-        if (_reply is null || !Phrases.Add(_engine.Settings.Phrases ??= [], ReplyBox.Text, _replyTo, _engine.Settings.Language, _reply)) return;
+        if (_reply is not var (reply, text, to, own) || !Phrases.Add(_engine.Settings.Phrases ??= [], text, to, own, reply)) return;
         KeepPhraseButton.Visibility = Visibility.Collapsed;
         ShowPhrases();
         _engine.Save();
     }
 
-    private void DropPhraseClicked(object sender, RoutedEventArgs e)
+    internal void DropPhraseClicked(object sender, RoutedEventArgs e)
     {
         _engine.Settings.Phrases?.Remove((Phrase)((Button)sender).Tag);
         ShowPhrases();
@@ -560,9 +586,10 @@ public partial class MainWindow : Window
         ReplyNote.Text = "Translating…";
         try
         {
+            var own = _engine.Settings.Language;
             var reply = await _engine.SayPhrase(phrase, to);
             ReplyBox.Text = phrase.Text;
-            ShowReply(reply, to);
+            ShowReply(reply, phrase.Text, to, own);
         }
         catch (TranslateException x) { ReplyNote.Text = x.Message; }
         catch (OperationCanceledException) { }                  // Lantern closes
@@ -691,6 +718,7 @@ public partial class MainWindow : Window
         NamesBox.IsChecked = s.MapNames;
         LookBoxUpdates.IsChecked = s.LookForUpdates;
         TrayBox.IsChecked = s.CloseToTray;
+        LendKeysBox.IsChecked = s.LendKeys;
         MapsBox.IsChecked = s.LookForMaps;
         UseKeys();
         ShowTray();
@@ -761,6 +789,7 @@ public partial class MainWindow : Window
         s.MapNames = NamesBox.IsChecked == true;
         s.LookForUpdates = LookBoxUpdates.IsChecked == true;
         s.CloseToTray = TrayBox.IsChecked == true;
+        s.LendKeys = LendKeysBox.IsChecked == true;
         s.LookForMaps = MapsBox.IsChecked == true;
         ShowTray();
         if (sender == ChatOnBox)
@@ -1345,7 +1374,7 @@ public partial class MainWindow : Window
         var (s, pool) = (_engine.Settings, Pool);
         DrawList.ItemsSource = pool.Select(m => _draw.BannedBy(m) is { } by ? new DrawRow(m, $"✕ {m.Name}  ({Who(by)})", 0.45) : new DrawRow(m, m.Name, 1)).ToList();
         var left = _draw.Left(pool).Count;
-        DrawNote.Text = left == 0 ? "No map is ticked under \"Maps to draw from\"." : $"{left} of {pool.Count} maps are left." + (left > 1 ? $" {Who(_draw.Next(s.DuelPlayers))} bans next." : "");
+        DrawNote.Text = pool.Count == 0 ? "No map is ticked under \"Maps to draw from\"." : left == 0 ? "All of these maps are banned. Take a ban back or clear them." : $"{left} of {pool.Count} maps are left." + (left > 1 ? $" {Who(_draw.Next(s.DuelPlayers))} bans next." : "");
         DrawButton.IsEnabled = left > 0;
         ClearBansButton.IsEnabled = _draw.Bans > 0;
         DrawnText.Text = _draw.Drawn?.Name ?? "";

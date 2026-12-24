@@ -33,7 +33,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 | F5, F6, F7 | start or stop a timer |
 | none until you pick one | show the map large, copy a quick phrase |
 
-You can pick other keys on the **Settings** page, and for the 1v1 and the timers on their own pages. Those keys are only taken from the game while the clocks or the timers are switched on.
+You can pick other keys on the **Settings** page, and for the 1v1 and the timers on their own pages. Those keys are only taken from the game while the clocks or the timers are switched on. Other programs miss them then, too: a box on the **Settings** page leaves F1 to F11 to whatever program is in front of the game.
 
 ## Replying in another language
 

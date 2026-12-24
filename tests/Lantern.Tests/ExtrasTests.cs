@@ -87,6 +87,17 @@ public class PhraseTests
     }
 
     [Fact]
+    public void Only_what_would_be_added_is_offered()
+    {
+        List<Phrase> all = [new() { Text = "one more?" }];
+        Assert.False(Phrases.CanAdd(all, "One  more? "));       // the same to a player
+        Assert.False(Phrases.CanAdd(all, " "));
+        Assert.True(Phrases.CanAdd(all, "gg"));
+        for (var i = 0; all.Count < Phrases.Most; i++) Phrases.Add(all, "phrase " + i);
+        Assert.False(Phrases.CanAdd(all, "gg"));
+    }
+
+    [Fact]
     public void A_damaged_list_does_no_harm()
     {
         var s = JsonSerializer.Deserialize<Settings>("""{"Phrases":[null,{"Text":null},{"Text":"a","Said":null},{"Text":"b","Said":{"x":null,"y":{"Text":"","Back":""},"z":{"Text":"c"}}}],"GameWords":[null,{"Text":null,"Means":"button"},{"Text":"X","Means":"menu"},{"Text":"LOS","Means":"button"}],"GameLanguage":"../x","Timers":null}""")!.Checked();

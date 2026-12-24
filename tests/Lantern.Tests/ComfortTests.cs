@@ -33,6 +33,17 @@ public class ComfortTests
     [InlineData(null)]
     public void Shortcuts_that_would_be_in_the_way_are_not_taken(string? text) => Assert.Null(Shortcut.Parse(text));
 
+    [Theory]
+    [InlineData("F5", true, true, false, false, true)]
+    [InlineData("F5", false, true, false, false, false)]        // only for who wants it
+    [InlineData("F5", true, false, false, false, false)]        // no game: somebody uses the clocks for something else
+    [InlineData("F5", true, true, true, false, false)]
+    [InlineData("F5", true, true, false, true, false)]
+    [InlineData("Shift+F5", true, true, false, false, false)]
+    [InlineData("Ctrl+Alt+M", true, true, false, false, false)]
+    public void Only_F_keys_alone_are_left_to_the_program_in_front(string keys, bool wanted, bool gameRuns, bool gameInFront, bool lanternInFront, bool left) =>
+        Assert.Equal(left, Shortcut.Parse(keys)!.LeftToOthers(wanted, gameRuns, gameInFront, lanternInFront));
+
     [Fact]
     public void Settings_never_hold_unusable_or_equal_shortcuts()
     {

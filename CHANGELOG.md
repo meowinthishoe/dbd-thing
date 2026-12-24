@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0 - 2026-12-24
+
+- New: F1 to F11 can be left to other programs while those are in front of the game, so F5 loads a page again in your browser while the timers are on. It is off until you switch it on, on the Settings page.
+- Fixed: whoever restarted Lantern could share a new 1v1 with the lobby hours after the last one, but the others did not see it.
+- Fixed: whoever came back to a lobby while the host was away did not see the 1v1 that was going on.
+- Fixed: "Keep as a quick phrase" kept the wrong text if you had changed the reply after it was translated. The phrase then copied a translation of something else.
+- Fixed: the map draw said that no map is ticked when all of them were banned.
+
 ## 0.18.0 - 2026-12-24
 
 - New: map style "No numbers", the dark maps without the numbers of the clock. Lantern downloads these pictures once after the update.

@@ -657,6 +657,41 @@ public class LobbyTests
     }
 
     [Fact]
+    public void A_new_1v1_counts_also_after_a_long_one_of_yesterday()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        for (var i = 1; i <= 20; i++) { ben.Lobby.Share(Clock(score: i)); Pass(4, host, ben); }
+        var bens = Close(ben);                                               // Ben restarts, Ana's Lantern stays open next to the clock
+        _now = _now.AddHours(9);
+        ben = Enter(room, invite, "Ben", back: bens);
+        Pass(20, host, ben);
+        Assert.Null(ben.Lobby.Duel);
+        ben.Lobby.Share(Clock(score: 1));
+        Pass(5, host, ben);
+        Assert.Equal(1, host.Lobby.Duel?.State.Score[0]);
+        host.Lobby.Share(Clock(score: 2));
+        Pass(5, host, ben);
+        Assert.Equal(2, ben.Lobby.Duel?.State.Score[0]);
+    }
+
+    [Fact]
+    public void Who_comes_back_while_the_host_is_away_hears_of_the_1v1()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben"), cy = Enter(room, invite, "Cy");
+        Pass(20, host, ben, cy);
+        for (var i = 1; i <= 3; i++) { ben.Lobby.Share(Clock(score: i)); Pass(4, host, ben, cy); }
+        _ = Close(host);
+        var cys = Close(cy);
+        Pass(60, ben);
+        cy = Enter(room, invite, "Cy", back: cys);
+        Pass(20, ben, cy);
+        Assert.Equal(3, cy.Lobby.Duel?.State.Score[0]);
+    }
+
+    [Fact]
     public void Days_in_a_lobby_stay_below_the_relays_limit()
     {
         var (room, invite) = (new Room(), Invite.Create());

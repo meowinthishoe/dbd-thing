@@ -17,6 +17,12 @@ public sealed record Shortcut
     /// <summary>The number Windows knows the key by.</summary>
     public uint Code => Key.Length == 1 ? Key[0] : 0x6F + uint.Parse(Key.AsSpan(1));
 
+    /// <summary>An F key alone, which other programs use too: F5 loads a page again.</summary>
+    public bool Alone => Modifiers == 0;
+
+    /// <summary>Whether it is left to the program in front, for players who want that. Without the game it always works: somebody may only want the clocks.</summary>
+    public bool LeftToOthers(bool wanted, bool gameRuns, bool gameInFront, bool lanternInFront) => wanted && Alone && gameRuns && !gameInFront && !lanternInFront;
+
     public static Shortcut? From(bool ctrl, bool alt, bool shift, string key)
     {
         key = key.ToUpperInvariant();

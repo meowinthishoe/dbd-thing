@@ -467,6 +467,8 @@
                 <Button x:Name="BigMapKeysButton" Grid.Row="4" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show the map large"/>
               </Grid>
               <TextBlock x:Name="KeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
+              <CheckBox x:Name="LendKeysBox" Content="Leave F1 to F11 to other programs while those are in front of the game" Click="SettingClicked" Margin="0,10,0,0"/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="28,0,0,0" Text="For the keys of the 1v1 and the timers: F5 then loads a page again in your browser. Keys with Ctrl, Alt or Shift work everywhere."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">

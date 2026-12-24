@@ -287,6 +287,15 @@ internal static class SelfTest
             await Task.Delay(300);
             Save(main.Root, Path.Combine(folder, "1v1-played.png"));
             main.ShowPage(0);
+            engine.Settings.LendKeys = true;
+            var before = main.WindowState;
+            (game!.WindowState, main.WindowState) = (WindowState.Minimized, WindowState.Minimized);
+            await Until(() => keys.All(Free), 6, "the keys are not left to the program in front");
+            Need(!Free(engine.Settings.MapKeys), "one with Ctrl and Alt is left, too");
+            game.WindowState = WindowState.Normal;
+            await Until(() => !keys.Any(Free), 6, "the keys do not come back with the game");
+            main.WindowState = before;
+            engine.Settings.LendKeys = false;
             Switch(on: false);
             Need(Clocks() is null && keys.All(Free), "switched off, and yet there");
             return "shown, counted, gone; while a clock runs: " + cost;
@@ -448,6 +457,10 @@ internal static class SelfTest
             await Task.Delay(300);
             Save((FrameworkElement)main.DuelPage.Content, Path.Combine(folder, "1v1-draw.png"));
             engine.HideMap(byUser: true);
+            s.DrawPool = ["dead-sands"];
+            main.ShowPage(0);
+            main.ShowPage(4);
+            Need(main.DrawNote.Text.StartsWith("All of these", StringComparison.Ordinal) && !main.DrawButton.IsEnabled, "all banned: " + main.DrawNote.Text);
             s.DrawPool = null;
 
             main.ShowPage(0);
@@ -552,8 +565,19 @@ internal static class SelfTest
             main.OpenReply();
             await Task.Delay(500);
             Need(main.WindowState == WindowState.Normal && main.HomePage.IsVisible && main.ReplyBox.IsKeyboardFocused, $"not ready to type: {main.WindowState}, {main.HomePage.IsVisible}, {main.ReplyBox.IsKeyboardFocused}, {main.Engine.Where}");
-            main.ReplyBox.Text = "good game, that last chase was great";
-            main.ShowReply(new Reply("打得好，最后那次追逐太精彩了", "well played, that last chase was so exciting"), "Chinese (Simplified)");
+            const string wrote = "good game, that last chase was great";
+            var answer = new Reply("打得好，最后那次追逐太精彩了", "well played, that last chase was so exciting");
+            var s = main.Engine.Settings;
+            main.ReplyBox.Text = wrote;
+            main.ShowReply(answer, wrote, "Chinese (Simplified)", s.Language);
+            main.ReplyBox.Text = "something else by now";
+            main.KeepPhraseClicked(main, new RoutedEventArgs());
+            var kept = s.Phrases![^1];
+            Need(kept.Text == wrote && kept.In("Chinese (Simplified)", s.Language) == answer, "kept with the wrong text: " + kept.Text);
+            main.DropPhraseClicked(new Button { Tag = kept }, new RoutedEventArgs());
+            Need(!s.Phrases.Contains(kept), "not removed");
+            main.ReplyBox.Text = wrote;
+            main.ShowReply(answer, wrote, "Chinese (Simplified)", s.Language);
             Need(Clipboard.GetText() == main.ReplyText.Text, "not copied: " + main.ReplyNote.Text);
             await Task.Delay(300);
             Save(main.Root, Path.Combine(folder, "reply.png"));

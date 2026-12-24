@@ -218,7 +218,7 @@ public sealed class Lobby : IDisposable
     /// <summary>People stay in a lobby for days, but the 1v1 of yesterday is over.</summary>
     private void ForgetDuel()
     {
-        if (_duel is not null && _now() - _duelAt > DuelCounts) (_duel, _duelDue) = (null, false);      // its number is kept: the next one has to be newer
+        if (_duel is not null && _now() - _duelAt > DuelCounts) (_duel, _duelDue) = (null, false);      // its number is kept, so that the same one does not come back
     }
 
     private bool HearDuel(Note note)
@@ -228,6 +228,7 @@ public sealed class Lobby : IDisposable
         if (_members.Find(m => m.Id == note.From) is not { } member) return false;
         if (IsHost) { member.Seen = _now(); if (member.Away) { member.Away = false; _stateDue = true; } }
         var order = note.Version != _duelVersion ? note.Version.CompareTo(_duelVersion) : string.CompareOrdinal(owner, _duelOwner);
+        if (_duel is null && order != 0) order = 1;        // whoever restarted since then counts from 1 again
         if (order < 0) _duelDue = true;                    // they missed something
         if (order <= 0) return false;
         _lively = _now();
@@ -414,6 +415,7 @@ public sealed class Lobby : IDisposable
         if (Alone && note.Kind is "pick" or "hello" or "bye" && _members.Find(m => m.Id == note.From) is { } other)
         {
             other.Away = note.Kind == "bye";
+            _duelDue |= note.Kind == "hello" && _duel is not null;      // the host is not there to tell them
             if (note.Kind != "pick" || MapCatalog.ById(note.Map) is not { } theirs || theirs.Id == _map) return null;
             (_map, _lively) = (theirs.Id, _now());
             if (_pickDue == _map) _pickDue = null;
