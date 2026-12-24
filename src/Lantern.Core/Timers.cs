@@ -63,18 +63,22 @@ public sealed class Timers(Func<TimeSpan>? clock = null)
     }
 }
 
-/// <summary>The sound of a timer that has run out: two soft tones, made here, so there is no file to carry or to miss.</summary>
+/// <summary>Sounds: two soft tones when a timer has run out, and one for each step of a countdown. They are made here, so there is no file to carry or to miss.</summary>
 public static class Chime
 {
     private const int Rate = 22050;
     private const double Loud = 0.16;                      // of what is possible: to be noticed beside the game, not to startle
 
+    public static byte[] Wav() => Make(0.45, (0, 660), (0.13, 880));
+
+    /// <summary>3, 2, 1, and a higher one when it starts.</summary>
+    public static byte[] Beep(bool go) => go ? Make(0.4, (0, 1175)) : Make(0.16, (0, 587));
+
     /// <summary>A complete WAV file, 16 bit, one channel.</summary>
-    public static byte[] Wav()
+    private static byte[] Make(double seconds, params (double From, double Pitch)[] tones)
     {
-        var samples = new short[Rate * 45 / 100];
-        Add(0, 660);
-        Add(0.13, 880);
+        var samples = new short[(int)(Rate * seconds)];
+        foreach (var (from, pitch) in tones) Add(from, pitch);
         var file = new MemoryStream();
         using var w = new BinaryWriter(file);
         w.Write("RIFF"u8); w.Write(36 + samples.Length * 2); w.Write("WAVEfmt "u8);

@@ -42,7 +42,8 @@ public sealed record LobbySeat
 /// Up to four players see the same map, and stay together until they leave: closing Lantern only makes them away. Whoever
 /// makes the lobby runs it: their Lantern keeps the list of players and the current map, everyone else follows it. While
 /// it is closed the others go on by themselves, only nobody new can join. All that is ever sent is a name chosen for the lobby, a random id and a map id,
-/// and for a 1v1 that somebody shares its times, score and the names of its two players.
+/// and for a 1v1 that somebody shares its times, score and the names of its two players, the maps and bans of a map draw,
+/// and the perks somebody rolled.
 /// Anything received is checked: unknown maps, long names and foreign or broken messages are dropped.
 /// </summary>
 public sealed class Lobby : IDisposable
@@ -77,7 +78,7 @@ public sealed class Lobby : IDisposable
 
     private sealed class Note
     {
-        [JsonPropertyName("t")] public string Kind { get; set; } = "";          // hello, bye, away, pick, state, end, duel
+        [JsonPropertyName("t")] public string Kind { get; set; } = "";          // hello, bye, away, pick, state, end, duel, draw, build
         [JsonPropertyName("f")] public string From { get; set; } = "";
         [JsonPropertyName("n")] public string? Name { get; set; }
         [JsonPropertyName("m")] public string? Map { get; set; }
@@ -88,7 +89,9 @@ public sealed class Lobby : IDisposable
         [JsonPropertyName("x")] public string[]? Refused { get; set; }
         [JsonPropertyName("w")] public string[]? Away { get; set; }             // ids; not beside the names, where older versions expect only two
         [JsonPropertyName("d")] public DuelState? Duel { get; set; }
-        [JsonPropertyName("v")] public long Version { get; set; }               // of the 1v1
+        [JsonPropertyName("v")] public long Version { get; set; }               // of the 1v1 or the map draw
+        [JsonPropertyName("g")] public MapDraw? Draw { get; set; }
+        [JsonPropertyName("q")] public Build? Build { get; set; }
         [JsonPropertyName("o")] public string? Owner { get; set; }              // who made that version
     }
 
@@ -107,6 +110,10 @@ public sealed class Lobby : IDisposable
     public event Action<MapInfo, string>? MapPicked;
     /// <summary>Another player changed the shared 1v1.</summary>
     public event Action? DuelChanged;
+    /// <summary>Another player changed the map draw.</summary>
+    public event Action? DrawChanged;
+    /// <summary>Another player rolled a build; their name comes with it.</summary>
+    public event Action<string, Build>? BuildRolled;
 
     /// <param name="back">The place this player had before Lantern was closed.</param>
     public Lobby(Invite invite, string name, bool host, ILobbyWire wire, Func<DateTime>? now = null, LobbySeat? back = null)
@@ -213,7 +220,7 @@ public sealed class Lobby : IDisposable
 
     /// <summary>A message may wait before it is sent, and somebody may come later: the clock went on meanwhile.</summary>
     private DuelState Aged() => !_duel!.Running ? _duel
-        : _duel with { Elapsed = Math.Clamp(_duel.Elapsed + (long)(_now() - _duelAt).TotalMilliseconds, 0, (long)Core.Duel.Longest.TotalMilliseconds) };
+        : _duel with { Elapsed = Math.Clamp(_duel.Elapsed + (long)(_now() - _duelAt).TotalMilliseconds, -(long)Core.Duel.CountFrom.TotalMilliseconds, (long)Core.Duel.Longest.TotalMilliseconds) };
 
     /// <summary>People stay in a lobby for days, but the 1v1 of yesterday is over.</summary>
     private void ForgetDuel()
@@ -225,8 +232,7 @@ public sealed class Lobby : IDisposable
     {
         ForgetDuel();
         if (note.Duel is not { IsSound: true } state || note.Owner is not { Length: 16 } owner || note.Version is < 1 or > 1_000_000) return false;
-        if (_members.Find(m => m.Id == note.From) is not { } member) return false;
-        if (IsHost) { member.Seen = _now(); if (member.Away) { member.Away = false; _stateDue = true; } }
+        if (!Known(note.From)) return false;
         var order = note.Version != _duelVersion ? note.Version.CompareTo(_duelVersion) : string.CompareOrdinal(owner, _duelOwner);
         if (_duel is null && order != 0) order = 1;        // whoever restarted since then counts from 1 again
         if (order < 0) _duelDue = true;                    // they missed something
@@ -234,6 +240,71 @@ public sealed class Lobby : IDisposable
         _lively = _now();
         (_duel, _duelVersion, _duelOwner, _duelAt, _duelDue) = (state with { NameA = CleanName(state.NameA), NameB = CleanName(state.NameB), Names = state.Names?.Select(CleanName).ToArray() }, note.Version, owner, _now(), false);
         return true;
+    }
+
+    // ---- the map draw: everybody bans on their own PC. A new pool or no bans begins a new version; bans and drawn maps are put together
+
+    private MapDraw? _draw;
+    private long _drawVersion;
+    private string _drawOwner = "";
+    private DateTime _drawAt;
+    private bool _drawDue;
+
+    public MapDraw? Draw { get { lock (_lock) { ForgetDraw(); return _draw; } } }
+
+    /// <param name="anew">Something was taken away, like all bans: older news from the others must not bring it back.</param>
+    public void Share(MapDraw draw, bool anew)
+    {
+        lock (_lock)
+        {
+            if (!draw.IsSound || Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed) return;
+            if (anew || _draw is null) (_drawVersion, _drawOwner) = (_drawVersion + 1, _me);
+            (_draw, _drawAt, _drawDue) = (draw, _now(), true);
+            _lively = _now();
+        }
+        _ = Flush();
+    }
+
+    private void ForgetDraw()
+    {
+        if (_draw is not null && _now() - _drawAt > DuelCounts) (_draw, _drawDue) = (null, false);
+    }
+
+    private bool HearDraw(Note note)
+    {
+        ForgetDraw();
+        if (note.Draw is not { IsSound: true } theirs || note.Owner is not { Length: 16 } owner || note.Version is < 1 or > 1_000_000 || !Known(note.From)) return false;
+        var order = note.Version != _drawVersion ? note.Version.CompareTo(_drawVersion) : string.CompareOrdinal(owner, _drawOwner);
+        if (_draw is null && order != 0) order = 1;        // as with the 1v1: whoever restarted since then counts from 1 again
+        if (order < 0 || order == 0 && _draw is null) { _drawDue |= _draw is not null; return false; }
+        var all = order > 0 ? theirs : _draw!.And(theirs);
+        var news = order > 0 || !all.Same(_draw!);
+        _drawDue = !all.Same(theirs);                        // they missed something
+        if (!news) return false;
+        (_draw, _drawVersion, _drawOwner, _drawAt, _lively) = (all, note.Version, owner, _now(), _now());
+        return true;
+    }
+
+    /// <summary>A message of a player who is in the lobby, and so is not away.</summary>
+    private bool Known(string from)
+    {
+        if (_members.Find(m => m.Id == from) is not { } member) return false;
+        if (IsHost) { member.Seen = _now(); if (member.Away) { member.Away = false; _stateDue = true; } }
+        return true;
+    }
+
+    // ---- rolled builds: only news, nobody keeps them
+
+    private Build? _buildDue;
+
+    public void Tell(Build build)
+    {
+        lock (_lock)
+        {
+            if (!build.IsSound || Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed) return;
+            (_buildDue, _lively) = (build, _now());
+        }
+        _ = Flush();
     }
 
     /// <summary>Host: the match is over, so the next map counts as new even if it is the same one. Nobody's picture is hidden by this.</summary>
@@ -334,17 +405,22 @@ public sealed class Lobby : IDisposable
         if (note?.From is not { Length: 16 } || note.From == _me) return;
 
         (MapInfo Map, string By)? picked = null;
-        var duel = false;
+        var (duel, draw) = (false, false);
+        (string By, Build Build)? rolled = null;
         lock (_lock)
         {
             if (_disposed || _leaving) return;                // an update sent because this player leaves must not bring them back
             if (note.Kind == "duel") duel = HearDuel(note);
+            else if (note.Kind == "draw") draw = HearDraw(note);
+            else if (note.Kind == "build") { if (note.Build is { IsSound: true } build && Known(note.From)) rolled = (_members.Find(m => m.Id == note.From)!.Name, build); }
             else if (IsHost) picked = HostHears(note);
             else picked = GuestHears(note);
         }
         Changed?.Invoke();
         if (picked is { } p) MapPicked?.Invoke(p.Map, p.By);
         if (duel) DuelChanged?.Invoke();
+        if (draw) DrawChanged?.Invoke();
+        if (rolled is { } r) BuildRolled?.Invoke(r.By, r.Build);
         _ = Flush();
     }
 
@@ -366,6 +442,7 @@ public sealed class Lobby : IDisposable
                 else { _full.Remove(note.From); _full.Add(note.From); if (_full.Count > 8) _full.RemoveAt(0); }
                 _stateDue = true;
                 _duelDue |= _duel is not null;             // after the players, or they would not know who it comes from
+                _drawDue |= _draw is not null;
                 return null;
             case "bye" when member is not null:
                 _members.Remove(member);
@@ -416,6 +493,7 @@ public sealed class Lobby : IDisposable
         {
             other.Away = note.Kind == "bye";
             _duelDue |= note.Kind == "hello" && _duel is not null;      // the host is not there to tell them
+            _drawDue |= note.Kind == "hello" && _draw is not null;
             if (note.Kind != "pick" || MapCatalog.ById(note.Map) is not { } theirs || theirs.Id == _map) return null;
             (_map, _lively) = (theirs.Id, _now());
             if (_pickDue == _map) _pickDue = null;
@@ -437,6 +515,7 @@ public sealed class Lobby : IDisposable
         var joined = Status != LobbyStatus.In;
         Status = LobbyStatus.In;
         _duelDue |= joined && _duel is not null;             // a host that was closed no longer knows of it
+        _drawDue |= joined && _draw is not null;
         _nextHello = _now() + SayHello;
         _members.Clear();
         _members.AddRange(players.Select(p => new Member { Id = p[0], Name = NameOf(p[1]), Away = note.Away?.Contains(p[0]) == true }));
@@ -474,6 +553,7 @@ public sealed class Lobby : IDisposable
                 if (_disposed || _leaving || _sending || !_connected || _tokens < 1 || now < _notBefore) return;
                 if (now - _pickAt > PickCounts) _pickDue = null;            // that match is long over
                 ForgetDuel();
+                ForgetDraw();
                 if (_helloDue) { note = new Note { Kind = "hello", From = _me, Name = _name }; _helloDue = false; _asked ??= now; }
                 else if (_pickDue is not null && (Status == LobbyStatus.In || Alone)) { if (Alone) _map = _pickDue; note = new Note { Kind = "pick", From = _me, Map = _pickDue }; _pickDue = null; }
                 else if (_stateDue)
@@ -487,6 +567,8 @@ public sealed class Lobby : IDisposable
                     _stateDue = false;
                 }
                 else if (_duelDue && _duel is not null && (Status == LobbyStatus.In || Alone)) { note = new Note { Kind = "duel", From = _me, Duel = Aged(), Version = _duelVersion, Owner = _duelOwner }; _duelDue = false; }
+                else if (_drawDue && _draw is not null && (Status == LobbyStatus.In || Alone)) { note = new Note { Kind = "draw", From = _me, Draw = _draw, Version = _drawVersion, Owner = _drawOwner }; _drawDue = false; }
+                else if (_buildDue is not null && (Status == LobbyStatus.In || Alone)) { note = new Note { Kind = "build", From = _me, Build = _buildDue }; _buildDue = null; }
                 else return;
                 _tokens--;
                 _sending = true;
@@ -501,6 +583,8 @@ public sealed class Lobby : IDisposable
                     if (note.Kind == "hello") { _helloDue = true; _asked = null; }
                     else if (note.Kind == "pick") _pickDue ??= note.Map;
                     else if (note.Kind == "duel") _duelDue = true;
+                    else if (note.Kind == "draw") _drawDue = true;
+                    else if (note.Kind == "build") _buildDue ??= note.Build;
                     else _stateDue = true;
                     _notBefore = _now() + TimeSpan.FromSeconds(20);
                 }

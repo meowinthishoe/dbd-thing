@@ -17,7 +17,7 @@ public sealed class Profile
         {
             nameof(Settings.AutoMap), nameof(Settings.MapStyle), nameof(Settings.MapInWindow), nameof(Settings.MapX), nameof(Settings.MapY), nameof(Settings.MapRotation),
             nameof(Settings.MapNames), nameof(Settings.MapSize), nameof(Settings.MapOpacity), nameof(Settings.HideInMenus), nameof(Settings.HideOldLayouts),
-            nameof(Settings.DuelOn), nameof(Settings.DuelPlace), nameof(Settings.DuelSize),
+            nameof(Settings.DuelOn), nameof(Settings.DuelPlace), nameof(Settings.DuelSize), nameof(Settings.DuelCountdown),
             nameof(Settings.TimersOn), nameof(Settings.TimersRight), nameof(Settings.TimersSize), nameof(Settings.TimersSound),
             nameof(Settings.ChatOn), nameof(Settings.ChatSeconds), nameof(Settings.ChatTextSize),
         }.Select(n => typeof(Settings).GetProperty(n)!),

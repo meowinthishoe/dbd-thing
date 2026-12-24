@@ -45,7 +45,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
         [Claude] = "Translate chat (Claude)",
         [Callouts] = "Download callout maps",
         [Relay] = "Lobby (encrypted)",
-        [News] = "Shrine and events",
+        [News] = "Shrine, events and perks",
         [Releases] = "Look for an update",
         [ReleaseFiles] = "Download an update",
     };

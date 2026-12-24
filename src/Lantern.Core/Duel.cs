@@ -16,7 +16,7 @@ public sealed record DuelState
 {
     [JsonPropertyName("t")] public int Turn { get; init; }
     [JsonPropertyName("r")] public bool Running { get; init; }
-    /// <summary>What the running clock shows at the moment this is sent.</summary>
+    /// <summary>What the running clock shows at the moment this is sent; below zero while it is still counted down.</summary>
     [JsonPropertyName("e")] public long Elapsed { get; init; }
     [JsonPropertyName("c")] public long[] Times { get; init; } = [];
     [JsonPropertyName("d")] public bool[] Done { get; init; } = [];
@@ -40,7 +40,7 @@ public sealed record DuelState
     /// <summary>What comes from outside is only used when all of it makes sense.</summary>
     [JsonIgnore]
     public bool IsSound =>
-        Turn is 0 or 1 && Time(Elapsed) && FirstTo is >= 0 and <= Duel.MostWins && NameA is not null && NameB is not null &&
+        Turn is 0 or 1 && (Time(Elapsed) || Running && Elapsed < 0 && Elapsed >= -Duel.CountFrom.TotalMilliseconds) && FirstTo is >= 0 and <= Duel.MostWins && NameA is not null && NameB is not null &&
         Times is { Length: 2 } && Times.All(Time) && Done is { Length: 2 } && Score is { Length: 2 } && Score.All(s => s is >= 0 and <= 99) &&
         Rounds is { Length: <= 2 * Duel.MostRounds } && Rounds.Length % 2 == 0 && Rounds.All(Time) && !(Running && Done[Turn]) && GroupIsSound;
 
@@ -60,6 +60,8 @@ public sealed record DuelState
 public sealed class Duel(Func<TimeSpan>? clock = null)
 {
     internal static readonly TimeSpan Longest = new(0, 99, 59);
+    /// <summary>So long before a clock starts, when that is wanted.</summary>
+    public static readonly TimeSpan CountFrom = TimeSpan.FromSeconds(3);
     public const int MostWins = 10, MostRounds = 30, MostPlayers = 4;
     private const int MostSteps = 20;
 
@@ -99,13 +101,21 @@ public sealed class Duel(Func<TimeSpan>? clock = null)
     /// <summary>Who has won the match, 0 or 1.</summary>
     public int? Winner => FirstTo <= 0 || Running || Score(0) == Score(1) || Math.Max(Score(0), Score(1)) < FirstTo ? null : Score(0) > Score(1) ? 0 : 1;
 
+    /// <summary>3, 2, 1 before a clock starts.</summary>
+    public bool CountDown { get; set; }
+
+    /// <summary>The number to show before the clock starts; 0 when nothing is counted down.</summary>
+    public int Count => Running && Elapsed < TimeSpan.Zero ? (int)Math.Ceiling(-Elapsed.TotalSeconds) : 0;
+
+    private TimeSpan Elapsed => _clock() - _now.Since;
+
     public bool CanUndo => _before.Count > 0;
 
     public TimeSpan Time(int player)
     {
         if (!Running || player != Turn) return _now.Time[player];
-        var t = _clock() - _now.Since;
-        return t > Longest ? Longest : t;
+        var t = Elapsed;
+        return t > Longest ? Longest : t < TimeSpan.Zero ? TimeSpan.Zero : t;
     }
 
     /// <summary>In front of a run of the other that is over: during the second run it says when the round is won.</summary>
@@ -114,6 +124,11 @@ public sealed class Duel(Func<TimeSpan>? clock = null)
     public void StartOrStop()
     {
         if (_clock() - _pressedElsewhere < BothPressed) return;
+        if (Count > 0)                                                      // the run has not begun: as if the key had never been pressed
+        {
+            if (_before.Last is { Value.Running: false }) Undo(); else _now = _now with { Running = false };
+            return;
+        }
         if (Running)
         {
             var next = _now with { Time = With(_now.Time, Turn, Time(Turn)), Done = With(_now.Done, Turn, true), Running = false };
@@ -128,7 +143,7 @@ public sealed class Duel(Func<TimeSpan>? clock = null)
             return;
         }
         var now = Next;
-        Go(now with { Time = With(now.Time, now.Turn, default), Done = With(now.Done, now.Turn, false), Since = _clock(), Running = true });      // also a run that is done again
+        Go(now with { Time = With(now.Time, now.Turn, default), Done = With(now.Done, now.Turn, false), Since = _clock() + (CountDown ? CountFrom : TimeSpan.Zero), Running = true });      // also a run that is done again
     }
 
     /// <summary>The other player's turn. A clock that was started for the wrong one goes on for the other.</summary>
@@ -203,7 +218,7 @@ public sealed class Duel(Func<TimeSpan>? clock = null)
     {
         var state = new DuelState
         {
-            Turn = Turn, Running = Running, Elapsed = Running ? Ms(Time(Turn)) : 0, Times = [.. _now.Time.Select(Ms)], Done = [.. _now.Done], Score = [Score(0), Score(1)],
+            Turn = Turn, Running = Running, Elapsed = !Running ? 0 : Count > 0 ? Math.Max(Ms(Elapsed), -Ms(CountFrom)) : Ms(Time(Turn)), Times = [.. _now.Time.Select(Ms)], Done = [.. _now.Done], Score = [Score(0), Score(1)],
             Rounds = [.. _now.Rounds.SelectMany(r => new[] { Ms(r.A), Ms(r.B) })], FirstTo = FirstTo, NameA = names[On(0)], NameB = names[On(1)],
         };
         return Players == 2 ? state : state with { Names = [.. names.Take(Players)], Order = [.. _now.Order], Wins = [.. _now.Score], Who = [.. _now.Rounds.SelectMany(r => new[] { r.PlayerA, r.PlayerB })] };
@@ -216,7 +231,7 @@ public sealed class Duel(Func<TimeSpan>? clock = null)
         if (s.Running != Running || s.Turn != Turn) _pressedElsewhere = _clock();
         FirstTo = s.FirstTo;
         // the PC on which the clock was started measures it: news about something else must not move it by the time they took
-        var goesOn = s.Running && Running && s.Turn == Turn && (Time(Turn) - Span(s.Elapsed)).Duration() < TimeSpan.FromSeconds(5);
+        var goesOn = s.Running && Running && s.Turn == Turn && (Elapsed - Span(s.Elapsed)).Duration() < TimeSpan.FromSeconds(5);
         var rounds = s.Rounds.Chunk(2).Select((r, i) => new DuelRound(Span(r[0]), Span(r[1]), s.Order is null ? 0 : s.Who![2 * i], s.Order is null ? 1 : s.Who![2 * i + 1]));
         var next = new Moment([.. s.Times.Select(Span)], [.. s.Done], [.. s.Order is null ? s.Score : s.Wins!], [.. rounds], [.. s.Order ?? [0, 1]], s.Turn, s.Running, goesOn ? _now.Since : _clock() - Span(s.Elapsed));
         if (next.Order.Length != Players) { _before.Clear(); _now = next; }

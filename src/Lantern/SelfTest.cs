@@ -85,7 +85,7 @@ internal static class SelfTest
             var sent = Shot.Take(new PixelRect(0, 0, 520, 200)) ?? throw new InvalidOperationException("no picture of the screen");
             main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0, 0));
             Need(main.PictureCard.IsVisible && main.PictureView.Source is not null, "last picture sent");
-            string[] names = ["home", "maps", "lobby", "chat", "1v1", "timers", "settings", "safety", "updates"];
+            string[] names = ["home", "maps", "lobby", "chat", "1v1", "timers", "perks", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
@@ -181,7 +181,7 @@ internal static class SelfTest
                 (name.Text, realm.Text, banner.Visibility) = ("KOHLETURM", "DAS ANWESEN", Visibility.Visible);
                 await Until(() => engine.RecentLines.Any(l => NameText.Key(l) == "KOHLETURM"), 15, "not read: " + string.Join(" | ", engine.RecentLines));
                 Need(engine.CurrentMap is null, "known without being taught");
-                main.ShowPage(6);
+                main.ShowPage(7);
                 Need(main.ReadList.Items.Cast<string>().Any(l => NameText.Key(l) == "KOHLETURM"), "not offered");
                 main.Teach("Kohleturm", "coal-tower");
                 main.Teach("Bereit", TaughtWord.Button);
@@ -493,6 +493,69 @@ internal static class SelfTest
             engine.RefreshMap();
             main.ShowPage(0);
             return "banned, drawn, switched over and shown";
+        });
+
+        await Check("bans in the lobby, countdown, perks", async () =>
+        {
+            var (engine, s) = (main.Engine, main.Engine.Settings);
+            var (room, invite) = (new List<Wire>(), Invite.Create());
+            engine.EnterLobby(invite, host: true, new Wire(room));
+            using var friend = new Lobby(invite, "Ben", host: false, new Wire(room));
+            friend.Start();
+            await Until(() => engine.Lobby!.Players.Count == 2 && friend.Status == LobbyStatus.In, 5, "the friend is not in the lobby");
+            main.ShowPage(4);
+            s.DrawPool = ["coal-tower", "dead-sands", "rancid-abattoir"];
+            main.Ban(MapCatalog.ById("dead-sands")!);
+            await Until(() => friend.Draw?.AnyBans == true, 10, "the ban did not arrive");
+            var me = friend.Players.Single(p => p.IsMe).Id;
+            friend.Share(friend.Draw!.Ban(MapCatalog.ById("coal-tower")!, me), anew: false);
+            await Until(() => main.DrawList.Items.Cast<DrawRow>().Any(r => r.Text == "✕ Coal Tower  (Ben)"), 10, "their ban is not shown: " + main.DrawNote.Text);
+            main.Ban(MapCatalog.ById("coal-tower")!);
+            Need(main.DrawNote.Text.Contains("banned by Ben", StringComparison.Ordinal), "takes back what is not mine: " + main.DrawNote.Text);
+            main.DrawClicked(main, new RoutedEventArgs());
+            await Until(() => friend.Draw!.Drawn == "rancid-abattoir", 10, "the drawn map did not arrive");
+            await Task.Delay(300);
+            Save((FrameworkElement)main.DuelPage.Content, Path.Combine(folder, "1v1-draw-lobby.png"));
+            engine.HideMap(byUser: true);
+
+            main.DuelOnBox.IsChecked = true;
+            main.DuelClicked(main, new RoutedEventArgs());
+            engine.Duel.Reset();
+            engine.Duel.CountDown = true;
+            engine.ChangeDuel(d => d.StartOrStop());
+            await Task.Delay(300);
+            Need(engine.Duel.Count == 3 && (string)main.DuelStartButton.Content == "Cancel", "not counted down: " + engine.Duel.Count);
+            File.WriteAllBytes(Path.Combine(folder, "1v1-countdown.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            await Until(() => engine.Duel.Count == 0 && engine.Duel.Time(0) > TimeSpan.Zero, 6, "does not start");
+            engine.ChangeDuel(d => d.Reset());
+            engine.Duel.CountDown = false;
+            main.DuelOnBox.IsChecked = false;
+            main.DuelClicked(main, new RoutedEventArgs());
+
+            Build? theirs = null;
+            friend.BuildRolled += (_, b) => theirs = b;
+            engine.Perks = new PerkBook { Loaded = DateTime.UtcNow, Perks = [.. Enumerable.Range(1, 300).Select(i => new Perk($"Perk {i}", i % 2 == 0)), new Perk("Boil Over", false)] };
+            main.ShowPage(6);
+            main.Roll();
+            await Until(() => theirs?.Perks.Length == 4, 10, "the roll did not arrive");
+            Need(main.RollText.Text == string.Join("\n", theirs!.Perks), "shows another roll: " + main.RollText.Text);
+            friend.Tell(new Build(true, ["Hubris", "Corrupt Intervention"]));
+            await Until(() => main.RollNote.Text.Contains("Ben, killer: Hubris", StringComparison.Ordinal), 10, "their roll is not shown: " + main.RollNote.Text);
+            s.PerksWanted.Add("Boil Over");
+            main.ShowNews(new News([new("Boil Over", "Kate Denson")], DateTimeOffset.Now.AddDays(3), []));
+            var said = main.TellShrine();
+            Need(said?.Contains("Boil Over", StringComparison.Ordinal) == true && main.TellShrine() is null, "told: " + said);
+            main.PerkSearch.Text = "boil";
+            Need(main.PerkList.Items.Cast<PerkRow>().Single() is { Name: "Boil Over", Own: true, Wanted: true }, "search");
+            main.PerkSearch.Clear();
+            await Task.Delay(300);
+            Save((FrameworkElement)main.PerksPage.Content, Path.Combine(folder, "perks-rolled.png"));
+            engine.LeaveLobby();
+            Need(!main.RollNote.Text.Contains("Ben", StringComparison.Ordinal), "their roll stays without a lobby");
+            s.PerksWanted.Clear();
+            s.DrawPool = null;
+            main.ShowPage(0);
+            return "shared both ways, counted down, rolled, told once";
         });
 
         await Check("timers", async () =>

@@ -25,6 +25,12 @@ public sealed class Settings
 
     public bool NewsOn { get; set; }                           // the shrine and the events: asks one more site, so only when wanted
 
+    // Perks, by their names
+    public List<string> PerksMissing { get; set; } = [];       // the player does not have them: never rolled
+    public List<string> PerksWanted { get; set; } = [];        // said when one is in the shrine
+    public long ShrineTold { get; set; }                       // end of the shrine for which that was done
+    public bool RollKiller { get; set; }
+
     public List<Profile> Profiles { get; set; } = [];
 
     // Window
@@ -58,6 +64,7 @@ public sealed class Settings
     public string DuelSwitchKeys { get; set; } = "F2";
     public string DuelClearKeys { get; set; } = "F3";
     public string DuelUndoKeys { get; set; } = "F4";
+    public bool DuelCountdown { get; set; }                    // 3, 2, 1 before a clock starts
     public int DuelFirstTo { get; set; }                       // so many rounds win; 0 plays on without an end
     public List<string>? DrawPool { get; set; }                // ids of the maps to draw from; null for all that are in normal matches
     public WindowSpot? DuelSpot { get; set; }                  // of its window for streaming
@@ -89,6 +96,7 @@ public sealed class Settings
     public string GeminiModel { get; set; } = GeminiTranslator.DefaultModel;
     public string ClaudeModel { get; set; } = ClaudeTranslator.DefaultModel;
     public string Language { get; set; } = "English";
+    public List<string> Understood { get; set; } = [];         // other languages the player can read: not translated
     public Area ChatArea { get; set; }
     public int DailyLimit { get; set; } = 450;                 // Gemini's free plan allows 500 for the default model
     public bool LimitRaised { get; set; }                      // the default was 300 up to 0.13.2
@@ -157,6 +165,9 @@ public sealed class Settings
         if (!ChatArea.IsUsable) ChatArea = default;
         SeenVersion ??= "";
         Profiles = Profile.Checked(Profiles);
+        PerksMissing = Names(PerksMissing);
+        PerksWanted = Names(PerksWanted);
+        Understood = [.. (Understood ?? []).Where(Languages.Contains).Distinct()];
         DrawPool = DrawPool?.OfType<string>().Distinct().Take(500).ToList();      // unknown ones may be maps Lantern has yet to learn again
         MapKeys = Shortcut.Parse(MapKeys)?.ToString() ?? UsualMapKeys;
         ChatKeys = Shortcut.Parse(ChatKeys)?.ToString() ?? UsualChatKeys;
@@ -174,6 +185,8 @@ public sealed class Settings
         ClaudeModel = string.IsNullOrWhiteSpace(ClaudeModel) ? ClaudeTranslator.DefaultModel : ClaudeModel;
         return this;
     }
+
+    private static List<string> Names(List<string>? perks) => [.. (perks ?? []).Select(PerkBook.Clean).Where(p => p.Length > 0).Distinct().Take(2000)];
 
     /// <summary>Keys that only the user gives out: one that is in use already is dropped, never replaced by another.</summary>
     private void CheckChosenKeys()

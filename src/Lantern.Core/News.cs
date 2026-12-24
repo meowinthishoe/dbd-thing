@@ -18,12 +18,18 @@ public sealed record News(IReadOnlyList<ShrinePerk> Shrine, DateTimeOffset Shrin
     /// <exception cref="HttpRequestException">No answer, or one that cannot be used.</exception>
     public static async Task<News> LoadAsync(HttpClient http, CancellationToken ct)
     {
-        try
+        return await AskAsync(async () =>
         {
             var shrine = GetAsync(http, "shrine?includeperkinfo=1", ct);
             var events = GetAsync(http, "events", ct);
             return Read(await shrine.ConfigureAwait(false), await events.ConfigureAwait(false));
-        }
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Whatever goes wrong with this site is one kind of problem.</summary>
+    internal static async Task<T> AskAsync<T>(Func<Task<T>> ask, CancellationToken ct)
+    {
+        try { return await ask().ConfigureAwait(false); }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException or ArgumentOutOfRangeException)
         {
             throw new HttpRequestException("the answer cannot be read.");
@@ -31,7 +37,7 @@ public sealed record News(IReadOnlyList<ShrinePerk> Shrine, DateTimeOffset Shrin
         catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new HttpRequestException("the site took too long to answer."); }
     }
 
-    private static async Task<string> GetAsync(HttpClient http, string what, CancellationToken ct)
+    internal static async Task<string> GetAsync(HttpClient http, string what, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Site + what);
         request.Headers.Add("User-Agent", "Lantern");            // the site refuses programs without a name; nothing about the user is in it
@@ -45,7 +51,7 @@ public sealed record News(IReadOnlyList<ShrinePerk> Shrine, DateTimeOffset Shrin
         using var s = JsonDocument.Parse(shrine);
         using var e = JsonDocument.Parse(events);
         var perks = s.RootElement.GetProperty("perks").EnumerateArray().Take(8)
-            .Select(p => new ShrinePerk(Text(p, "name"), Text(p, "character"))).Where(p => p.Name.Length > 0).ToList();
+            .Select(p => new ShrinePerk(PerkBook.Clean(Text(p, "name")), Text(p, "character"))).Where(p => p.Name.Length > 0).ToList();
         var known = e.RootElement.EnumerateArray()
             .Select(x => new GameEvent(Title(x), Time(x, "start"), Time(x, "end")))
             .Where(x => x.Name.Length > 0 && x.End > x.Start).ToList();           // some have only an inner name, which says nothing
@@ -67,6 +73,10 @@ public sealed record News(IReadOnlyList<ShrinePerk> Shrine, DateTimeOffset Shrin
     }
 
     private static DateTimeOffset Time(JsonElement e, string name) => DateTimeOffset.FromUnixTimeSeconds(e.GetProperty(name).GetInt64());
+
+    /// <summary>The perks somebody waits for that are in the shrine now.</summary>
+    public IReadOnlyList<string> Found(IReadOnlyCollection<string> wanted, DateTimeOffset now) =>
+        ShrineIsOver(now) ? [] : [.. Shrine.Select(p => p.Name).Where(wanted.Contains)];
 
     public bool ShrineIsOver(DateTimeOffset now) => now >= ShrineEnd;
 

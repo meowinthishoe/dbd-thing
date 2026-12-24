@@ -78,6 +78,8 @@ internal sealed class Engine : IDisposable
         _timersClock.Tick += (_, _) => ShowTimers();
         Duel.SetPlayers(Settings.DuelPlayers);
         Duel.FirstTo = Settings.DuelFirstTo;
+        Duel.CountDown = Settings.DuelCountdown;
+        Perks = PerkBook.Load(home);
         WordsChanged();
     }
 
@@ -482,6 +484,7 @@ internal sealed class Engine : IDisposable
     {
         if (!Settings.DuelOn) return;
         what(Duel);
+        _countMine = Duel.Count > 0;
         _duelClock.IsEnabled = Duel.Running;                    // a clock that stands costs nothing
         ShowDuel();
         SendDuel();
@@ -576,8 +579,24 @@ internal sealed class Engine : IDisposable
         Place(GameWindow.Find());
     }
 
+    private int _counted;                  // the number that was shown last
+    private bool _countMine;
+
+    /// <summary>A sound for each number, and once more when the clock starts. Whoever pressed the key then tells the lobby again: versions before 0.20 do not know of the countdown.</summary>
+    private void CountDuel()
+    {
+        var count = Duel.Count;
+        if (count == _counted) return;
+        var starts = count == 0 && Duel.Running;
+        _counted = count;
+        if (count > 0 || starts) Beep(starts);
+        if (starts && _countMine) SendDuel();
+        if (count == 0) _countMine = false;
+    }
+
     private void ShowDuel()
     {
+        CountDuel();
         _duelOverlay.Board.Show(Duel, Settings.DuelNames);
         _duelWindow?.Board.Show(Duel, Settings.DuelNames);
         DuelShown?.Invoke();
@@ -619,7 +638,13 @@ internal sealed class Engine : IDisposable
         TimersShown?.Invoke();
     }
 
-    private System.Media.SoundPlayer? _chime;
+    private System.Media.SoundPlayer? _chime, _beep, _go;
+
+    private void Beep(bool go)
+    {
+        try { (go ? _go ??= new(new MemoryStream(Chime.Beep(true))) : _beep ??= new(new MemoryStream(Chime.Beep(false)))).Play(); }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or IOException) { }
+    }
 
     /// <summary>Goes on beside the program; a PC without a sound device stays silent.</summary>
     public void Ring()
@@ -630,6 +655,24 @@ internal sealed class Engine : IDisposable
 
     /// <summary>Over the game for a moment. Without the game in front there is nobody to read it there.</summary>
     public void SayOverGame(string text) { if (GameWindow.Find() is { InFront: true } game) _noteOverlay.Say(text, OverlayPlacement.Note(game.Bounds)); }
+
+    // ---------------------------------------------------------------- perks
+
+    /// <summary>Empty until the user wants it for the first time.</summary>
+    public PerkBook Perks { get; internal set; }
+
+    /// <summary>Asks for the list when there is none or it is old. An old one is better than none.</summary>
+    /// <exception cref="HttpRequestException">There is none, and the site did not give one.</exception>
+    public async Task GetPerks()
+    {
+        if (Perks.Perks.Count > 0 && DateTime.UtcNow - Perks.Loaded < PerkBook.GoodFor) return;
+        try { Perks = await PerkBook.AskAsync(_http, _stop.Token); }
+        catch (HttpRequestException) when (Perks.Perks.Count > 0) { return; }
+        try { Perks.Save(Places.Home); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    public event Action<string, Build>? BuildRolled;
 
     // ---------------------------------------------------------------- lobby
 
@@ -657,6 +700,8 @@ internal sealed class Engine : IDisposable
             if (DuelShared && lobby.Duel is { } now) TakeDuel(now.State);
             LobbyChanged?.Invoke();
         });
+        lobby.DrawChanged += () => _ui.BeginInvoke(() => { if (Lobby == lobby) LobbyChanged?.Invoke(); });
+        lobby.BuildRolled += (by, build) => _ui.BeginInvoke(() => { if (Lobby == lobby) BuildRolled?.Invoke(by, build); });
         lobby.Start();
         if (host && CurrentMap is { } now) lobby.Pick(now, byHand: false);
         KeepSeat();
@@ -888,8 +933,10 @@ internal sealed class Engine : IDisposable
                 ChatNotes.ReadBy(byBackup ? backup! : model, byBackup ? model : null));
             var fresh = _history.Add(seen, onlyNew);
             Budget.Answered(DateTime.Now, fresh.Count > 0);
-            foreach (var m in fresh)
+            foreach (var read in fresh)
             {
+                var m = read.For(Settings.Understood);
+                if (m is { IsName: true, Foreign: false }) continue;
                 Message?.Invoke(m);
                 if (m.Foreign && Settings.ChatOn) _chatOverlay.Add(m, Settings.ChatTextSize, Settings.ChatSeconds);
             }
@@ -927,6 +974,8 @@ internal sealed class Engine : IDisposable
         _timersOverlay.Close();
         _noteOverlay.Close();
         _chime?.Dispose();
+        _beep?.Dispose();
+        _go?.Dispose();
         _duelWindow?.Close();
         _duelOverlay.Close();
         _mapOverlay.Close();
