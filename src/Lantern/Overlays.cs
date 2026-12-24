@@ -211,6 +211,7 @@ internal sealed class DuelWindow : Window
         ShowActivated = false;
         Background = Look.Ground;
         Icon = Look.Icon;
+        Board.Margin = new Thickness(8);
         Content = Board;
         LocationChanged += (_, _) => Tell();
         SizeChanged += (_, _) => Tell();
