@@ -12,6 +12,10 @@ public sealed record ChatMessage(string Player, string Original, string Language
 
     /// <summary>Not a message but the name of a player, with what it means.</summary>
     public bool IsName { get; init; }
+
+    /// <summary>For somebody who can read these languages, too: nothing to translate then.</summary>
+    public ChatMessage For(IReadOnlyCollection<string> understood) =>
+        Foreign && ReplyPrompt.Language(Language) is { } known && understood.Contains(known) ? this with { Foreign = false } : this;
 }
 
 public enum TranslateProblem { BadKey, Limit, Busy, NoConnection, Refused, BadAnswer, BadModel }

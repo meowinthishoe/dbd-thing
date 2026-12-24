@@ -685,4 +685,100 @@ public class LobbyTests
             Assert.False(bad.IsSound);
         Assert.Null(new Settings { Seat = good with { Me = "" } }.Checked().Seat);
     }
+
+    // ---------------------------------------------------------------- map draw and builds
+
+    private static MapDraw Pool(params string[] ids) => new MapDraw().With(MapDraw.Choice(ids));
+    private static string Bans(Friend f) => string.Join(",", f.Lobby.Draw!.Maps.Select(m => f.Lobby.Draw!.BannedBy(m) is { } by ? f.Lobby.Players.Single(p => p.Id == by).Name : "-"));
+    private static void Ban(Friend f, string map) => f.Lobby.Share(f.Lobby.Draw!.Ban(Map(map), f.Lobby.Players.Single(p => p.IsMe).Id), anew: false);
+
+    [Fact]
+    public void Everybody_bans_for_themselves_also_at_the_same_time()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "Ana", host: true);
+        Friend ben = Enter(room, invite, "Ben"), cy = Enter(room, invite, "Cy");
+        Pass(20, host, ben, cy);
+        ben.Lobby.Share(Pool("coal-tower", "dead-sands", "gas-heaven", "the-game"), anew: false);
+        Pass(10, host, ben, cy);
+        Assert.Equal("-,-,-,-", Bans(host));
+
+        room.Wires.ForEach(w => w.Up = false);                              // none of them hears of the others in time
+        Ban(host, "coal-tower"); Ban(ben, "gas-heaven"); Ban(cy, "dead-sands");
+        room.Wires.ToList().ForEach(w => w.Set(true));
+        Pass(40, host, ben, cy);
+        Assert.All([host, ben, cy], f => Assert.Equal(["Ana", "Ben", "Cy"], Bans(f).Split(',').Where(n => n != "-").Order()));
+
+        var late = Enter(room, invite, "Dee");
+        Pass(20, host, ben, cy, late);
+        Assert.Equal(Bans(host), Bans(late));
+        late.Lobby.Share(late.Lobby.Draw!.Draw(), anew: false);
+        Pass(10, host, ben, cy, late);
+        Assert.All([host, ben, cy], f => Assert.Equal(late.Lobby.Draw!.Drawn, f.Lobby.Draw!.Drawn));
+
+        cy.Lobby.Share(cy.Lobby.Draw!.WithoutBans(), anew: true);
+        Pass(10, host, ben, cy, late);
+        Assert.All([host, ben, late], f => Assert.False(f.Lobby.Draw!.AnyBans));
+
+        var sent = room.Sent.Count;                                         // and then it is quiet
+        Pass(300, host, ben, cy, late);
+        Assert.InRange(room.Sent.Count - sent, 0, 8);
+    }
+
+    [Fact]
+    public void Two_who_begin_a_draw_at_once_agree_and_stop_talking()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "Ana", host: true);
+        var ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        room.Wires.ForEach(w => w.Up = false);
+        host.Lobby.Share(Pool("coal-tower", "dead-sands"), anew: false);
+        ben.Lobby.Share(Pool("gas-heaven", "the-game"), anew: false);
+        room.Wires.ToList().ForEach(w => w.Set(true));
+        Pass(60, host, ben);
+        Assert.Equal(host.Lobby.Draw!.Pool, ben.Lobby.Draw!.Pool);
+        var sent = room.Sent.Count;
+        Pass(300, host, ben);
+        Assert.InRange(room.Sent.Count - sent, 0, 4);
+
+        _now = _now.AddHours(7);                                            // that evening is over
+        Assert.Null(host.Lobby.Draw);
+    }
+
+    [Fact]
+    public void A_draw_of_all_maps_with_every_ban_fits_through_the_relay()
+    {
+        var draw = new MapDraw { Draws = 1_000_000, Drawn = "raccoon-city-police-station-east-wing" }.With(MapCatalog.All);
+        for (var i = 0; draw.Left.Count > 1; i++) draw = draw.Ban(draw.Left[0], $"{i % 4:x16}");
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "Ana", host: true);
+        var ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        host.Lobby.Share(draw, anew: false);
+        Pass(5, host, ben);
+        Assert.Single(ben.Lobby.Draw!.Left);
+        Assert.InRange(room.Sent.Max(t => t.Length), 1, 4000);
+    }
+
+    [Fact]
+    public void Builds_are_told_to_the_others_and_odd_ones_dropped()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        var host = Enter(room, invite, "Ana", host: true);
+        var ben = Enter(room, invite, "Ben");
+        var heard = new List<string>();
+        host.Lobby.BuildRolled += (by, b) => heard.Add($"{by}: {b}");
+        ben.Lobby.BuildRolled += (by, b) => heard.Add("own or from the host");
+        Pass(20, host, ben);
+        ben.Lobby.Tell(new Build(true, ["Hubris", "Hex: Ruin"]));
+        ben.Lobby.Tell(new Build(true, ["<b>"]));
+        Pass(5, host, ben);
+        Assert.Equal(["Ben: Hubris, Hex: Ruin"], heard);
+        room.Say(invite.Seal("""{"t":"build","f":"0123456789abcdef","q":{"k":true,"p":["Hubris"]}}"""));      // nobody knows them
+        room.Say(invite.Seal("""{"t":"build","f":"0123456789abcdef","q":{"k":true,"p":null}}"""));
+        room.Say(invite.Seal("""{"t":"draw","f":"0123456789abcdef","v":5,"o":"0123456789abcdef","g":{"l":null}}"""));
+        Assert.Single(heard);
+        Assert.Null(host.Lobby.Draw);
+    }
 }

@@ -8,6 +8,8 @@ public class DrawAndProfileTests
 {
     private static MapInfo Map(string id) => MapCatalog.ById(id)!;
 
+    private static MapDraw Three => new MapDraw().With(MapDraw.Choice(["coal-tower", "dead-sands", "the-game"]));
+
     [Fact]
     public void Only_the_numbered_layouts_are_for_custom_games()
     {
@@ -15,44 +17,78 @@ public class DrawAndProfileTests
         Assert.Equal(13, old.Count);                            // as marked on the callouts page in December 2026
         Assert.Contains("coal-tower-ii", old);
         Assert.DoesNotContain("badham-preschool-i", old);
-        Assert.DoesNotContain(MapDraw.Pool(null), m => m.CustomOnly);
-        Assert.Equal(["coal-tower-ii"], MapDraw.Pool(["coal-tower-ii", "gone"]).Select(m => m.Id));
+        Assert.DoesNotContain(MapDraw.Choice(null), m => m.CustomOnly);
+        Assert.Equal(["coal-tower-ii"], MapDraw.Choice(["coal-tower-ii", "gone"]).Select(m => m.Id));
     }
 
     [Fact]
     public void Players_take_turns_to_ban_and_one_map_is_left()
     {
-        var pool = MapDraw.Pool(["coal-tower", "dead-sands", "the-game"]);
-        var draw = new MapDraw();
-        Assert.True(draw.Ban(Map("coal-tower"), pool, 2));
-        Assert.Equal((0, 1), (draw.BannedBy(Map("coal-tower")), draw.Next(2)));
-        Assert.True(draw.Ban(Map("dead-sands"), pool, 2));
-        Assert.Equal(1, draw.BannedBy(Map("dead-sands")));
-        Assert.False(draw.Ban(Map("the-game"), pool, 2));
-        for (var i = 0; i < 5; i++) Assert.Equal("the-game", draw.Draw(pool)!.Id);
+        string[] players = ["0", "1"];
+        var draw = Three.Ban(Map("coal-tower"), "0");
+        Assert.Equal(("0", "1"), (draw.BannedBy(Map("coal-tower")), draw.Next(players)));
+        Assert.Same(draw, draw.Ban(Map("coal-tower"), "1"));    // is banned already
+        Assert.Same(draw, draw.Ban(Map("gas-heaven"), "1"));    // not in the pool
+        draw = draw.Ban(Map("dead-sands"), "1");
+        Assert.Equal("1", draw.BannedBy(Map("dead-sands")));
+        Assert.Same(draw, draw.Ban(Map("the-game"), "0"));
+        for (var i = 0; i < 5; i++) Assert.Equal("the-game", (draw = draw.Draw()).Drawn);
+        Assert.Equal(5, draw.Draws);
 
-        Assert.True(draw.Ban(Map("coal-tower"), pool, 2));      // taken back: the first player is behind again
+        draw = draw.Unban(Map("coal-tower"));                   // taken back: the first player is behind again
         Assert.Null(draw.BannedBy(Map("coal-tower")));
-        Assert.Equal(0, draw.Next(2));
-        draw.ClearBans();
-        Assert.Equal(3, draw.Left(pool).Count);
+        Assert.Equal("0", draw.Next(players));
+        Assert.Equal(3, draw.WithoutBans().Left.Count);
+
+        var other = draw.With(MapDraw.Choice(["azarovs-resting-place", "dead-sands", "the-game"]));     // the places in the pool move
+        Assert.Equal(("1", null), (other.BannedBy(Map("dead-sands")), other.BannedBy(Map("the-game"))));
+        Assert.True(other.IsSound);
     }
 
     [Fact]
     public void Never_the_same_map_twice_in_a_row_and_none_from_an_empty_pool()
     {
-        var pool = MapDraw.Pool(["coal-tower", "dead-sands", "the-game"]);
-        var draw = new MapDraw();
+        var draw = Three;
         var seen = new HashSet<string>();
-        string? before = null;
         for (var i = 0; i < 200; i++)
         {
-            var id = draw.Draw(pool)!.Id;
-            Assert.NotEqual(before, id);
-            seen.Add(before = id);
+            var next = draw.Draw();
+            Assert.NotEqual(draw.Drawn, next.Drawn);
+            seen.Add((draw = next).Drawn!);
         }
         Assert.Equal(3, seen.Count);
-        Assert.Null(new MapDraw().Draw([]));
+        Assert.Null(new MapDraw().Draw().Drawn);
+    }
+
+    [Fact]
+    public void Two_who_click_at_once_both_count_and_everybody_ends_up_with_the_same()
+    {
+        var a = Three.Ban(Map("coal-tower"), "ana");
+        var b = Three.Ban(Map("dead-sands"), "ben").Draw();
+        Assert.True(a.And(b).Same(b.And(a)));
+        Assert.Equal(["the-game"], a.And(b).Left.Select(m => m.Id));
+        Assert.Equal(b.Drawn, a.And(b).Drawn);
+        Assert.True(a.And(b).And(a).Same(a.And(b)));            // old news changes nothing
+        Assert.Null(a.And(a.Unban(Map("coal-tower"))).BannedBy(Map("coal-tower")));
+
+        var strange = new MapDraw().With(MapDraw.Choice(["gas-heaven"]));
+        Assert.True(a.And(strange).Same(strange.And(a)));
+        var forgot = Three.Ban(Map("the-game"), "ana");         // the same count, another map
+        Assert.True(a.And(forgot).Same(forgot.And(a)));
+        Assert.False(a.Same(forgot));
+    }
+
+    [Fact]
+    public void An_odd_draw_from_outside_is_not_used()
+    {
+        var good = Three.Ban(Map("coal-tower"), "ana");
+        Assert.True(good.IsSound);
+        MapDraw[] bad =
+        [
+            good with { Pool = null! }, good with { Pool = ["../x"] }, good with { Pool = ["a", "a"], Bans = [] }, good with { Bans = null! }, good with { Bans = [null!] }, good with { Drawn = "<b>" }, good with { Draws = -1 },
+            good with { Bans = [new("ana", 1, [3])] }, good with { Bans = [new("ana", 1, null!)] }, good with { Bans = [new("ana", 0, [])] }, good with { Bans = [new("a", 1, []), new("a", 2, [])] },
+        ];
+        Assert.All(bad, b => Assert.False(b.IsSound));
     }
 
     [Fact]
@@ -117,6 +153,8 @@ public class DrawAndProfileTests
         var now = DateTimeOffset.FromUnixTimeSeconds(1798000000);
         var news = News.Read(Shrine, Events);
         Assert.Equal([new ShrinePerk("Boil Over", "Kate Denson"), new ShrinePerk("No One Escapes Death", "")], news.Shrine);
+        Assert.Equal(["Boil Over"], news.Found(["Boil Over", "Hubris"], now));
+        Assert.Empty(news.Found(["Boil Over"], now.AddDays(8)));
         Assert.False(news.ShrineIsOver(now));
         Assert.True(news.ShrineIsOver(now.AddDays(8)));
         var around = news.Around(now);
@@ -147,5 +185,48 @@ public class DrawAndProfileTests
 
         foreach (var bad in new Func<HttpResponseMessage>[] { () => Ok("<html>"), () => Ok("{}"), () => Ok("[]"), () => Ok("[1]"), () => Ok("""{"perks":1,"end":"x"}"""), () => Ok("""{"perks":[],"end":99999999999999999}"""), () => new(HttpStatusCode.Forbidden) })
             await Assert.ThrowsAsync<HttpRequestException>(() => News.LoadAsync(new HttpClient(new GuardedHandler(new NetLog(), new Site(_ => bad()))), default));
+    }
+
+    private const string PerkJson = """{"A":{"name":"Hex:\u00a0Ruin","role":"killer"},"B":{"name":"Lucky\u2019s  Star","role":"survivor"},"C":{"name":"","role":"killer"},"D":{"name":"Odd","role":"other"},"E":{"name":"Balanced Landing","role":"survivor"}}""";
+
+    [Fact]
+    public async Task Perks_are_read_kept_and_rolled()
+    {
+        var http = new HttpClient(new GuardedHandler(new NetLog(), new Site(_ => new(HttpStatusCode.OK) { Content = new StringContent(PerkJson) })));
+        var book = await PerkBook.AskAsync(http, default);
+        Assert.Equal([new("Balanced Landing", false), new("Hex: Ruin", true), new Perk("Lucky's Star", false)], book.Perks);
+        foreach (var bad in new[] { "[]", "{}", "x", """{"A":1}""", """{"A":{"name":1,"role":"killer"}}""" })
+            await Assert.ThrowsAsync<HttpRequestException>(() => PerkBook.AskAsync(new HttpClient(new GuardedHandler(new NetLog(), new Site(_ => new(HttpStatusCode.OK) { Content = new StringContent(bad) }))), default));
+
+        var folder = Path.Combine(Path.GetTempPath(), "lantern-test-" + Guid.NewGuid());
+        try
+        {
+            Assert.Empty(PerkBook.Load(folder).Perks);
+            book.Save(folder);
+            Assert.Equal(book.Perks, PerkBook.Load(folder).Perks);
+            File.WriteAllText(Path.Combine(folder, PerkBook.FileName), """{"Perks":[null,{"Name":null}]}""");
+            Assert.Empty(PerkBook.Load(folder).Perks);
+        }
+        finally { Directory.Delete(folder, true); }
+
+        Assert.Equal(["Hex: Ruin"], Build.Roll(book.Perks, killer: true, [])!.Perks);
+        Assert.Null(Build.Roll(book.Perks, killer: true, ["Hex: Ruin"]));
+        var many = Enumerable.Range(0, 9).Select(i => new Perk("P" + i, false)).ToList();
+        for (var i = 0; i < 50; i++)
+        {
+            var roll = Build.Roll(many, killer: false, ["P3"])!;
+            Assert.True(roll.IsSound && roll.Perks.Distinct().Count() == 4 && !roll.Perks.Contains("P3"));
+        }
+        Assert.All(new Build[] { new(true, null!), new(true, []), new(true, ["a", "b", "c", "d", "e"]), new(true, ["<b>"]), new(true, [null!]), new(true, [new string('x', 99)]) }, b => Assert.False(b.IsSound));
+    }
+
+    [Fact]
+    public void Languages_somebody_understands_are_left_as_they_are()
+    {
+        var m = new ChatMessage("Lin", "你好", "Simplified Chinese", "hello");
+        Assert.True(m.For([]).Foreign);
+        Assert.True(m.For(["Polish"]).Foreign);
+        Assert.False(m.For(["Chinese (Simplified)"]).Foreign);
+        Assert.False(new ChatMessage("", "Olá", "Portuguese", "hi").For(["Portuguese (Brazil)"]).Foreign);
     }
 }

@@ -49,13 +49,19 @@ A match can go to a number of rounds, like first to 3. The page lists all rounds
 
 With three or four players the winner of a round stays, and the next in line takes the place of the other. Lantern keeps the order and everybody's wins. If you share such a 1v1, everybody needs version 0.17.0 or newer.
 
+**Count down 3, 2, 1 with a beep before a clock starts** is off until you tick it. The same key once more cancels it before the clock starts. In a shared 1v1 the others see and hear it, too, a moment later, by as long as the message takes.
+
 **With a friend.** Create a lobby, then press **Share with the lobby** on the 1v1 page. Your friend joins the lobby and presses **Join the 1v1** there. From then on both see the same clocks and both can use their keys; others in the lobby can watch the same way. The PC on which a clock was started measures it, so the same player should also stop it: from the other PC the time is off by as long as the message takes. When both press at the end of a run, the second press within two seconds is ignored.
 
-**Map draw.** The players take turns to ban maps by a click, one person clicks for everybody, and **Draw a map** picks one of the rest. In a lobby everybody gets that map. Under **Maps to draw from** you choose which ones are in it; at first it is all maps of normal matches.
+**Map draw.** The players take turns to ban maps by a click, and **Draw a map** picks one of the rest. In a lobby everybody bans on their own PC, sees the bans of the others at once, and gets the map that is drawn; for that everybody needs version 0.19.0 or newer. Without a lobby one person clicks for everybody. Under **Maps to draw from** you choose which ones are in it; at first it is all maps of normal matches.
 
 ## Timers
 
 Three countdowns with a name, a time and a key of their own. The key starts a timer, and stops it when it runs. Lantern does not know what happens in the game: a timer only runs when you start it. If you like, a short sound plays when one runs out.
+
+## Languages you understand
+
+Under **Languages I understand** on the **Chat** page you tick the other languages you can read. Messages in these are shown as they were written, and no translation comes up over the game.
 
 ## Game not in English
 
@@ -63,7 +69,7 @@ Lantern knows the map names and menus only in English. For another language, ope
 
 ## Is it safe?
 
-**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine and events if you switch those on, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
+**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
 
 **For your account.** Lantern never opens the game's process, reads its memory, changes its files, or reads or sends any input. It copies parts of the visible screen, like a screenshot, and draws its own window. The tests check this on the source and on the finished program, and no release is made if they fail.
 
@@ -81,6 +87,14 @@ Layouts with a number, like Coal Tower II, are only in custom games since patch 
 ## Shrine and events
 
 **Show shrine and events** on the Home page lists the perks in the Shrine of Secrets and the events of this week. It is off at first. While it is on, Lantern asks dbd.tricky.lol, a fan site, about twice a day. Nothing about you or the game is sent.
+
+## Perks
+
+The **Perks** page rolls four random perks for survivor or killer. Untick the perks you do not have, and they are never rolled. In a lobby the others see what you rolled.
+
+For a perk you wait for, tick **Tell me when it is in the shrine**. While Lantern runs it then says so once, with a small message from Windows, and not during a match.
+
+The list of perks comes from dbd.tricky.lol too, when you first ask for it or roll, and at most once a week after that. While you wait for a perk, the shrine is looked up there as described above.
 
 ## Settings
 
@@ -100,7 +114,7 @@ The fingerprint protects against a damaged or swapped download. It can't protect
 
 The Lantern of the person who creates it runs the lobby: it keeps the player list, stops at four, and can remove people.
 
-Players don't connect to each other. Messages go through [ntfy.sh](https://ntfy.sh), a free public relay, so there is no router setup and nobody in the lobby sees your IP address. The relay itself does see it, like any site you visit, but it can't read the messages: they are encrypted with a key made from the invite code. They hold only your lobby name, a random id and the map, and the names, times and score of a 1v1 if somebody shares one.
+Players don't connect to each other. Messages go through [ntfy.sh](https://ntfy.sh), a free public relay, so there is no router setup and nobody in the lobby sees your IP address. The relay itself does see it, like any site you visit, but it can't read the messages: they are encrypted with a key made from the invite code. They hold only your lobby name, a random id and the map, the names, times and score of a 1v1 if somebody shares one, the maps and bans of a map draw, and the perks you roll.
 
 Everybody stays in the lobby until they leave it. Closing Lantern only makes you away: it goes back into the lobby when you open it again, and connects to the relay for that. While the host is away the others still share maps and the 1v1 with each other, only nobody new can join. When the host presses **End the lobby for everyone**, it is over. Without a lobby there is no connection to the relay.
 

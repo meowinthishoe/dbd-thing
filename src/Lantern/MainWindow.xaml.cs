@@ -51,7 +51,18 @@ public sealed record SetupRow(Brush Colour, string Title, string Text);
 
 public sealed record ProfileRow(Profile Profile, string Text);
 
+public sealed record LanguageRow(string Name, bool In);
+
 public sealed record DrawRow(MapInfo Map, string Text, double Strength);
+
+/// <summary>The boxes write into it: the list forgets rows that are scrolled away.</summary>
+public sealed class PerkRow(string name, string side, bool own, bool wanted)
+{
+    public string Name { get; } = name;
+    public string Side { get; } = side;
+    public bool Own { get; set; } = own;
+    public bool Wanted { get; set; } = wanted;
+}
 
 public sealed record PoolRow(MapInfo Map, string Name, bool In);
 
@@ -98,6 +109,7 @@ public partial class MainWindow : Window
         SettingsPage.IsVisibleChanged += (_, _) => { if (SettingsPage.IsVisible) ShowRead(); };
         HomePage.IsVisibleChanged += (_, _) => { if (HomePage.IsVisible) { ShowProfiles(); ShowNews(); } };
         DuelPage.IsVisibleChanged += (_, _) => { if (DuelPage.IsVisible) { ShowDraw(); ShowPool(); } };
+        PerksPage.IsVisibleChanged += (_, _) => ShowPerks();
         MapsPage.IsVisibleChanged += (_, _) => { if (MapsPage.IsVisible) ListMaps(); };
         IsVisibleChanged += (_, _) => Away();
         StateChanged += (_, _) => { Away(); KeepSpot(); };
@@ -105,17 +117,21 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => KeepSpot();
         _away.Tick += (_, _) => LetGo();
 
-        _engine.MapStatus += (l, t) => Status(MapDot, MapState, l, t);
+        _engine.MapStatus += (l, t) => { Status(MapDot, MapState, l, t); TellShrine(); };      // a match that is over
         _engine.ChatStatus += (l, t) => Status(ChatDot, ChatState, l, t);
         _engine.GameSeen += seen =>
         {
             GameDot.Fill = seen ? Look.Good : Look.Quiet;
             GameText.Text = seen ? "Game found" : "Game not running";
+            TellShrine();
         };
         _engine.Message += Add;
         _engine.PictureSent += ShowPicture;
         _engine.LobbyChanged += ShowLobby;
         _engine.LobbyChanged += ShowDuelLobby;
+        _engine.LobbyChanged += ShowDraw;
+        _engine.LobbyChanged += ShowRolls;
+        _engine.BuildRolled += Rolled;
         _engine.DuelShown += ShowDuel;
         _engine.DuelTaken += FillDuel;
         _engine.TimersShown += ShowTimers;
@@ -363,7 +379,7 @@ public partial class MainWindow : Window
     internal void ShowPage(int page)
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
-        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, TimersPage, SettingsPage, SafetyPage, UpdatesPage];
+        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, TimersPage, PerksPage, SettingsPage, SafetyPage, UpdatesPage];
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -642,18 +658,20 @@ public partial class MainWindow : Window
         await LookForNews();
     }
 
-    /// <summary>Only while it is switched on: twice a day, and when the shrine has changed.</summary>
+    /// <summary>Only while it is switched on, or the player waits for a perk: twice a day, and when the shrine has changed.</summary>
     private async Task LookForNews()
     {
-        if (!_engine.Settings.NewsOn || _newsLoading || _quitting) return;
+        if (!_engine.Settings.NewsOn && _engine.Settings.PerksWanted.Count == 0 || _newsLoading || _quitting) return;
         if (_news is { } old && DateTime.UtcNow - _newsLooked < (old.ShrineIsOver(DateTimeOffset.Now) ? TimeSpan.FromMinutes(50) : TimeSpan.FromHours(12))) return;
         _newsLoading = true;
-        if (_news is null) NewsNote.Text = "Asking dbd.tricky.lol…";
+        if (_news is null && _engine.Settings.NewsOn) NewsNote.Text = "Asking dbd.tricky.lol…";
         try
         {
             _news = await News.LoadAsync(_engine.Http, CancellationToken.None);
             _newsLooked = DateTime.UtcNow;
             ShowNews();
+            ShowPerkNote();
+            TellShrine();
         }
         catch (Exception x) when (x is System.Net.Http.HttpRequestException or OperationCanceledException)
         {
@@ -669,11 +687,11 @@ public partial class MainWindow : Window
         var (on, now) = (_engine.Settings.NewsOn, DateTimeOffset.Now);
         var news = on ? _news : null;
         NewsShrine.Text = news is null ? "" : news.ShrineIsOver(now) || news.Shrine.Count == 0 ? "Shrine of Secrets: the new one is not known yet."
-            : $"Shrine of Secrets until {News.Day(news.ShrineEnd)}:\n" + string.Join("\n", news.Shrine.Select(p => "•  " + p.Name + (p.Owner.Length > 0 ? $"  ({p.Owner})" : "")));
+            : $"Shrine of Secrets until {News.Day(news.ShrineEnd)}:\n" + string.Join("\n", news.Shrine.Select(p => (_engine.Settings.PerksWanted.Contains(p.Name) ? "★  " : "•  ") + p.Name + (p.Owner.Length > 0 ? $"  ({p.Owner})" : "")));
         var events = news?.Around(now) ?? [];
         NewsEvents.Text = news is null ? "" : events.Count == 0 ? "No event is known right now." : "Events:\n" + string.Join("\n", events.Select(x => $"•  {x.Name}, {News.When(x, now)}"));
         NewsShrine.Visibility = NewsEvents.Visibility = news is null ? Visibility.Collapsed : Visibility.Visible;
-        if (!on) NewsNote.Text = "The perks in the Shrine of Secrets and the events that are on. Lantern asks dbd.tricky.lol, a fan site, for them, and only while this is on.";
+        if (!on) NewsNote.Text = "The perks in the Shrine of Secrets and the events that are on. Lantern asks dbd.tricky.lol, a fan site, for them once you switch this on.";
         else if (news is not null) NewsNote.Text = "From dbd.tricky.lol, a fan site.";
     }
 
@@ -708,6 +726,9 @@ public partial class MainWindow : Window
         LanguageBox.SelectedItem = s.Language;
         FillModels(null);
         DuelOnBox.IsChecked = s.DuelOn;
+        DuelCountdownBox.IsChecked = _engine.Duel.CountDown = s.DuelCountdown;
+        Pick(RollBox, s.RollKiller ? "killer" : "survivor");
+        ShowUnderstood();
         DuelFirstToBox.ItemsSource = Enumerable.Range(0, Duel.MostWins + 1).Select(n => n switch { 0 => "Play on without end", 1 => "A single round", _ => $"First to {n}" }).ToList();
         DuelPlayersBox.ItemsSource = new[] { "2 players", "3 players, the winner stays", "4 players, the winner stays" };
         _engine.Duel.SetPlayers(s.DuelPlayers);
@@ -787,7 +808,7 @@ public partial class MainWindow : Window
             s.MapInWindow = where == "Window";
             if (OverlayPlacement.Presets.TryGetValue(where, out var at)) (s.MapX, s.MapY) = at;
         }
-        if (sender == LanguageBox) { s.Language = (string)LanguageBox.SelectedItem; _engine.ChatChanged(); }     // what is on the screen is translated anew
+        if (sender == LanguageBox) { s.Language = (string)LanguageBox.SelectedItem; ShowUnderstood(); _engine.ChatChanged(); }     // what is on the screen is translated anew
         if (sender == ServiceBox && s.Service != Picked(ServiceBox))
         {
             s.Service = Picked(ServiceBox);
@@ -848,6 +869,17 @@ public partial class MainWindow : Window
     }
 
     // ---------------------------------------------------------------- chat page
+
+    private void ShowUnderstood() =>
+        UnderstoodList.ItemsSource = Settings.Languages.Where(l => l != _engine.Settings.Language).Select(l => new LanguageRow(l, _engine.Settings.Understood.Contains(l))).ToList();
+
+    private void UnderstoodClicked(object sender, RoutedEventArgs e)
+    {
+        var box = (CheckBox)sender;
+        _engine.Settings.Understood.Remove((string)box.Content);
+        if (box.IsChecked == true) _engine.Settings.Understood.Add((string)box.Content);
+        _engine.Save();
+    }
 
     private void FillModels(IReadOnlyList<string>? models)
     {
@@ -1080,7 +1112,7 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         if (s.SeenVersion != Current.ToString())
         {
-            if (_engine.HadSettings) ShowPage(8);               // updated: here is what changed
+            if (_engine.HadSettings) ShowPage(9);               // updated: here is what changed
             else OpenSetup(true);                               // new here: what is still missing
             s.SeenVersion = Current.ToString();
             _engine.Save();
@@ -1107,6 +1139,7 @@ public partial class MainWindow : Window
         if (none || (_engine.Settings.LookForMaps && now - _engine.Library.Index.Checked > TimeSpan.FromHours(23))) await Download(everything: false, quiet: !none);
         await update;
         await news;
+        TellShrine();
     }
 
     /// <summary>By itself, unless switched off or GitHub has answered within this time.</summary>
@@ -1149,7 +1182,7 @@ public partial class MainWindow : Window
         finally { CheckButton.IsEnabled = true; }
     }
 
-    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(8);
+    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(9);
 
     private async void UpdateClicked(object sender, RoutedEventArgs e)
     {
@@ -1186,7 +1219,7 @@ public partial class MainWindow : Window
             DuelLine.Text = (d.Change is { } change ? $"Next: {Who(change.In)} comes in for {Who(change.Out)}." : $"Waiting: {string.Join(", then ", d.Waiting.Select(Who))}.") +
                 "   Wins: " + string.Join(", ", Enumerable.Range(0, d.Players).Select(p => $"{Who(p)} {d.ScoreOf(p)}"));
         DuelButtons.IsEnabled = s.DuelOn;
-        DuelStartButton.Content = d.Running ? "Stop" : d.Winner is not null ? "New match" : d.Finished ? "Next round" : "Start";
+        DuelStartButton.Content = d.Count > 0 ? "Cancel" : d.Running ? "Stop" : d.Winner is not null ? "New match" : d.Finished ? "Next round" : "Start";
         DuelUndoButton.IsEnabled = d.CanUndo;
         DuelWindowButton.Content = _engine.DuelWindowOpen ? "Close the window for streaming" : "Window for streaming";
         if (d.Running && DuelRounds.Text.Length > 0 && _roundsShown == d.Rounds.Count) return;          // many times a second while a clock runs
@@ -1335,64 +1368,207 @@ public partial class MainWindow : Window
 
     // ---- a map for the 1v1
 
-    private readonly MapDraw _draw = new();
+    private MapDraw _ownDraw = new();                           // without a lobby
 
-    private IReadOnlyList<MapInfo> Pool => [.. MapDraw.Pool(_engine.Settings.DrawPool).Where(Listed)];
+    /// <summary>In a lobby the one they share. Until somebody has begun, it is the maps this player has chosen.</summary>
+    private MapDraw Draw => _engine.Lobby is { } lobby ? lobby.Draw ?? new MapDraw().With(ChosenMaps) : _ownDraw = _ownDraw.With(ChosenMaps);
+
+    private IEnumerable<MapInfo> ChosenMaps => MapDraw.Choice(_engine.Settings.DrawPool).Where(Listed);
+
+    /// <summary>Who bans: everybody in the lobby who is there, or else the players of the 1v1.</summary>
+    private IReadOnlyList<string> Banning => _engine.Lobby is { } lobby ? [.. lobby.Players.Where(p => !p.Away).Select(p => p.Id)] : [.. Enumerable.Range(0, _engine.Settings.DuelPlayers).Select(p => p.ToString())];
+
+    private string BanName(string player) =>
+        _engine.Lobby is { } lobby ? lobby.Players.FirstOrDefault(p => p.Id == player) is { } p ? p.IsMe ? "you" : p.Name : "somebody who left"
+        : int.TryParse(player, out var n) && n < _engine.Settings.DuelNames.Count ? Duel.Name(_engine.Settings.DuelNames[n], n) : "?";
+
+    private void Change(MapDraw next, bool anew = false)
+    {
+        if (_engine.Lobby is { } lobby) lobby.Share(next, anew); else _ownDraw = next;
+        ShowDraw();
+    }
 
     private void ShowDraw()
     {
         if (!DuelPage.IsVisible) return;
-        var (s, pool) = (_engine.Settings, Pool);
-        DrawList.ItemsSource = pool.Select(m => _draw.BannedBy(m) is { } by ? new DrawRow(m, $"✕ {m.Name}  ({Who(by)})", 0.45) : new DrawRow(m, m.Name, 1)).ToList();
-        var left = _draw.Left(pool).Count;
-        DrawNote.Text = left == 0 ? "No map is ticked under \"Maps to draw from\"." : $"{left} of {pool.Count} maps are left." + (left > 1 ? $" {Who(_draw.Next(s.DuelPlayers))} bans next." : "");
+        var (draw, players, together) = (Draw, Banning, _engine.Lobby is not null);
+        DrawList.ItemsSource = draw.Maps.Select(m => draw.BannedBy(m) is { } by ? new DrawRow(m, $"✕ {m.Name}  ({BanName(by)})", 0.45) : new DrawRow(m, m.Name, 1)).ToList();
+        var (left, next) = (draw.Left.Count, draw.Next(players));
+        DrawHelp.Text = together ? "Everybody in the lobby bans on their own PC: click a map to ban it, once more to take that back. Then anybody draws one of the rest, and all of you get it. Everybody needs version 0.19.0 or newer for this."
+            : "Click a map to ban it, once more to take that back. The players take turns, and one person clicks for everybody. Then draw one of the rest. In a lobby everybody can ban on their own PC.";
+        DrawNote.Text = draw.Maps.Count == 0 ? "No map is ticked under \"Maps to draw from\"." : left == 0 ? "All maps are banned. Somebody has to take one back."
+            : $"{left} of {draw.Maps.Count} maps are left." + (left > 1 && next is not null ? $" {(BanName(next) is "you" ? "You ban" : BanName(next) + " bans")} next." : "") +
+              (draw.AnyBans ? "   Bans: " + string.Join(", ", players.Select(p => $"{BanName(p)} {draw.BansOf(p)}")) : "");
         DrawButton.IsEnabled = left > 0;
-        ClearBansButton.IsEnabled = _draw.Bans > 0;
-        DrawnText.Text = _draw.Drawn?.Name ?? "";
-
-        string Who(int player) => Duel.Name(s.DuelNames[player], player);
+        ClearBansButton.IsEnabled = draw.AnyBans;
+        DrawnText.Text = MapCatalog.ById(draw.Drawn)?.Name ?? "";
+        if (!draw.Pool.SequenceEqual(_poolShown)) ShowPool();
     }
+
+    private string[] _poolShown = [];
 
     private void ShowPool()
     {
-        var inside = MapDraw.Pool(_engine.Settings.DrawPool).Select(m => m.Id).ToHashSet();
-        PoolList.ItemsSource = MapCatalog.All.Where(Listed).Select(m => new PoolRow(m, m.Name, inside.Contains(m.Id))).ToList();
+        var inside = _poolShown = Draw.Pool;
+        PoolList.ItemsSource = MapCatalog.All.Where(m => Listed(m) || inside.Contains(m.Id)).Select(m => new PoolRow(m, m.Name, inside.Contains(m.Id))).ToList();
     }
 
-    internal void BanClicked(object sender, RoutedEventArgs e) => Ban((MapInfo)((Button)sender).Tag);
+    private void BanClicked(object sender, RoutedEventArgs e) => Ban((MapInfo)((Button)sender).Tag);
 
     internal void Ban(MapInfo map)
     {
-        var done = _draw.Ban(map, Pool, _engine.Settings.DuelPlayers);
-        ShowDraw();
-        if (!done) DrawNote.Text = "One map has to be left.";
+        var draw = Draw;
+        var me = _engine.Lobby?.Players.FirstOrDefault(p => p.IsMe)?.Id;
+        if (_engine.Lobby is not null && me is null) return;    // not let in yet
+        if (draw.BannedBy(map) is { } by)
+        {
+            if (me is null || by == me) Change(draw.Unban(map));
+            else DrawNote.Text = $"{map.Name} was banned by {BanName(by)}. Only they can take that back, or \"Clear the bans\" removes all.";
+            return;
+        }
+        var next = draw.Ban(map, me ?? draw.Next(Banning)!);
+        if (next == draw) DrawNote.Text = "One map has to be left."; else Change(next);
     }
 
-    private void ClearBansClicked(object sender, RoutedEventArgs e) { _draw.ClearBans(); ShowDraw(); }
+    private void ClearBansClicked(object sender, RoutedEventArgs e) => Change(Draw.WithoutBans(), anew: true);
 
     internal void DrawClicked(object sender, RoutedEventArgs e)
     {
-        if (_draw.Draw(Pool) is not { } map) return;
+        var (before, next) = (Draw, Draw.Draw());
+        if (next == before || MapCatalog.ById(next.Drawn) is not { } map) return;
         _engine.PickMap(map);                                   // also for the lobby
-        ShowDraw();
+        Change(next);
     }
 
     private void PoolClicked(object sender, RoutedEventArgs e)
     {
-        var box = (CheckBox)sender;
-        var ids = MapDraw.Pool(_engine.Settings.DrawPool).Select(m => m.Id).ToHashSet();
+        var (box, ids) = ((CheckBox)sender, Draw.Pool.ToHashSet());
         if (box.IsChecked == true) ids.Add(((MapInfo)box.Tag).Id); else ids.Remove(((MapInfo)box.Tag).Id);
         SetPool([.. ids]);
     }
 
-    private void PoolUsualClicked(object sender, RoutedEventArgs e) { SetPool(null); ShowPool(); }
-    private void PoolNoneClicked(object sender, RoutedEventArgs e) { SetPool([]); ShowPool(); }
+    private void PoolUsualClicked(object sender, RoutedEventArgs e) => SetPool(null);
+    private void PoolNoneClicked(object sender, RoutedEventArgs e) => SetPool([]);
 
     private void SetPool(List<string>? ids)
     {
+        // the one of the lobby is not this player's own choice
+        if (_engine.Lobby?.Draw is { } shared) { Change(shared.With(MapDraw.Choice(ids)), anew: true); return; }
         _engine.Settings.DrawPool = ids;
         _engine.Save();
         ShowDraw();
+    }
+
+    private void DuelCountdownClicked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _engine.Settings.DuelCountdown = _engine.Duel.CountDown = DuelCountdownBox.IsChecked == true;
+        _engine.Save();
+    }
+
+    // ---------------------------------------------------------------- perks page
+
+    private readonly Dictionary<string, Build> _rolls = [];     // the last one of everybody else in the lobby
+    private Build? _roll;
+    private bool _perksLoading;
+
+    private void ShowPerks()
+    {
+        if (!PerksPage.IsVisible) return;
+        var (s, all, words) = (_engine.Settings, _engine.Perks.Perks, PerkSearch.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        PerkPart.Visibility = all.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PerksButton.Visibility = all.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        PerkList.ItemsSource = all.Where(p => words.All(w => p.Name.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .Select(p => new PerkRow(p.Name, p.Killer ? "Killer" : "Survivor", !s.PerksMissing.Contains(p.Name), s.PerksWanted.Contains(p.Name))).ToList();
+        ShowPerkNote();
+        ShowRolls();
+    }
+
+    private void ShowPerkNote()
+    {
+        var (s, now) = (_engine.Settings, DateTimeOffset.Now);
+        if (_engine.Perks.Perks.Count == 0) { PerkNote.Text = "The list of all perks comes from dbd.tricky.lol, a fan site. It is asked for when you press this or roll a build, and at most once a week after that."; return; }
+        var found = _news?.Found(s.PerksWanted, now) ?? [];
+        PerkNote.Text = found.Count > 0 ? $"In the shrine until {News.Day(_news!.ShrineEnd)}: {string.Join(", ", found)}."
+            : s.PerksWanted.Count == 0 ? "Untick the perks you do not have, and they are never rolled. For a perk you wait for, Lantern can tell you when it is in the Shrine of Secrets. It then asks dbd.tricky.lol about twice a day."
+            : _news is null || _news.ShrineIsOver(now) ? $"Waiting for {string.Join(", ", s.PerksWanted)}. This week's shrine is not known yet."
+            : $"Waiting for {string.Join(", ", s.PerksWanted)}. Not in the shrine this week.";
+    }
+
+    private void ShowRolls()
+    {
+        if (_engine.Lobby is null) _rolls.Clear();
+        RollText.Text = _roll is null ? "" : string.Join("\n", _roll.Perks);
+        RollNote.Text = _rolls.Count > 0 ? "In the lobby:\n" + string.Join("\n", _rolls.Select(r => $"•  {r.Key}, {(r.Value.Killer ? "killer" : "survivor")}: {r.Value}"))
+            : _engine.Lobby is null ? "In a lobby the others see what you roll." : "The others in the lobby see what you roll, with version 0.19.0 or newer.";
+    }
+
+    internal void Rolled(string by, Build build) { _rolls.Remove(by); _rolls[by] = build; ShowRolls(); }
+
+    private void RollSidePicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || e.AddedItems.Count == 0) return;
+        _engine.Settings.RollKiller = Picked(RollBox) == "killer";
+        _engine.Save();
+    }
+
+    private async void GetPerksClicked(object sender, RoutedEventArgs e) => await GetPerks();
+
+    private async Task<bool> GetPerks()
+    {
+        if (_perksLoading) return false;
+        _perksLoading = true;
+        RollButton.IsEnabled = PerksButton.IsEnabled = false;
+        var before = _engine.Perks;
+        try { await _engine.GetPerks(); if (_engine.Perks != before) ShowPerks(); return true; }
+        catch (System.Net.Http.HttpRequestException) { PerkNote.Text = RollNote.Text = "dbd.tricky.lol did not answer. Try again in a moment."; return false; }
+        catch (OperationCanceledException) { return false; }    // Lantern closes
+        finally { _perksLoading = false; RollButton.IsEnabled = PerksButton.IsEnabled = true; }
+    }
+
+    private async void RollClicked(object sender, RoutedEventArgs e) { if (await GetPerks()) Roll(); }
+
+    internal void Roll()
+    {
+        var s = _engine.Settings;
+        _roll = Build.Roll(_engine.Perks.Perks, s.RollKiller, s.PerksMissing);
+        ShowRolls();
+        if (_roll is null) RollNote.Text = "You have unticked every perk of this side."; else _engine.Lobby?.Tell(_roll);
+    }
+
+    private void PerkSearched(object sender, TextChangedEventArgs e) { if (!_loading) ShowPerks(); }
+
+    private void PerkOwnClicked(object sender, RoutedEventArgs e) => Tick(_engine.Settings.PerksMissing, sender, inside: false);
+
+    private async void PerkWantedClicked(object sender, RoutedEventArgs e)
+    {
+        Tick(_engine.Settings.PerksWanted, sender, inside: true);
+        await LookForNews();
+        ShowPerkNote();
+    }
+
+    private void Tick(List<string> names, object sender, bool inside)
+    {
+        var box = (CheckBox)sender;
+        var name = (string)box.Tag;
+        names.Remove(name);
+        if (box.IsChecked == inside) names.Add(name);
+        _engine.Save();
+        ShowPerkNote();
+    }
+
+    /// <summary>Once for every shrine, and not in the middle of a match.</summary>
+    /// <returns>What was said.</returns>
+    internal string? TellShrine()
+    {
+        var s = _engine.Settings;
+        if (_news is null || s.PerksWanted.Count == 0 || s.ShrineTold == _news.ShrineEnd.ToUnixTimeSeconds() || _engine.Where == Scene.Kind.Match) return null;
+        if (_news.Found(s.PerksWanted, DateTimeOffset.Now) is not { Count: > 0 } found) return null;
+        s.ShrineTold = _news.ShrineEnd.ToUnixTimeSeconds();
+        _engine.Save();
+        var text = $"In the Shrine of Secrets until {News.Day(_news.ShrineEnd)}: {string.Join(", ", found)}.";
+        _tray.SayAnyway(text, () => { if (!_quitting) ShowTray(); });
+        return text;
     }
 
     // ---------------------------------------------------------------- timers page

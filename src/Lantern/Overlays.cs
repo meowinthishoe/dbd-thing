@@ -178,8 +178,9 @@ internal sealed class DuelBoard : Viewbox
             var name = Duel.Name(names[duel.On(p)], duel.On(p));
             _names[p].Text = duel.Winner == p ? name + " wins" : name;
             _names[p].Foreground = duel.Winner == p ? Look.Good : !duel.Finished && duel.Turn == p ? Look.Amber : Brushes.LightGray;       // whose run it is
-            _times[p].Text = Duel.Text(duel.Time(p));
-            _times[p].Foreground = duel.Ahead(p) ? Look.Good : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
+            var counting = duel.Count > 0 && duel.Turn == p;
+            _times[p].Text = counting ? duel.Count.ToString() : Duel.Text(duel.Time(p));
+            _times[p].Foreground = counting ? Look.Amber : duel.Ahead(p) ? Look.Good : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
         }
         _score.Text = $"{duel.Score(0)} : {duel.Score(1)}";
     }

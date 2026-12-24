@@ -334,4 +334,45 @@ public class DuelTests
         foreach (var bad in new[] { s with { Order = [0, 1] }, s with { Order = [0, 1, 1] }, s with { Order = [0, 1, 7] }, s with { Names = null }, s with { Names = ["a", "b", null!] }, s with { Wins = [1, 2] }, s with { Wins = [1, 2, 200] }, s with { Who = [0, 9] }, s with { Who = null } })
             Assert.False(bad.IsSound);
     }
+
+    [Fact]
+    public void A_countdown_comes_before_the_clock()
+    {
+        var now = TimeSpan.FromHours(1);
+        var duel = new Duel(() => now) { CountDown = true };
+        duel.StartOrStop();
+        Assert.Equal((3, true, TimeSpan.Zero), (duel.Count, duel.Running, duel.Time(0)));
+        now += TimeSpan.FromSeconds(2.5);
+        Assert.Equal((1, TimeSpan.Zero), (duel.Count, duel.Time(0)));
+
+        var state = duel.State(["", ""]);                                   // the other player sees the same number
+        Assert.Equal(-500, state.Elapsed);
+        Assert.True(state.IsSound);
+        Assert.False((state with { Elapsed = -3001 }).IsSound);
+        Assert.False((state with { Running = false }).IsSound);
+        var other = new Duel(() => now);
+        other.Take(state);
+        Assert.Equal(1, other.Count);
+
+        now += TimeSpan.FromSeconds(5.5);
+        Assert.Equal((0, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)), (duel.Count, duel.Time(0), other.Time(0)));
+        other.Take(duel.State(["", ""]));                                   // said once more: nothing jumps, nothing to undo
+        Assert.Equal(TimeSpan.FromSeconds(5), other.Time(0));
+        duel.StartOrStop();
+        Assert.Equal((1, false), (duel.Turn, duel.Running));
+
+        duel.StartOrStop();                                                 // pressed again before it begins: as if nothing had been
+        now += TimeSpan.FromSeconds(1);
+        duel.StartOrStop();
+        Assert.Equal((0, 1, false, false), (duel.Count, duel.Turn, duel.Running, duel.Done(1)));
+        Assert.Empty(duel.Rounds);
+
+        duel.CountDown = false;
+        duel.StartOrStop(); now += TimeSpan.FromSeconds(4); duel.StartOrStop();
+        duel.CountDown = true;
+        duel.StartOrStop();                                                 // the next round, cancelled: the times of the last one are back
+        duel.StartOrStop();
+        Assert.True(duel.Finished);
+        Assert.Equal(TimeSpan.FromSeconds(4), duel.Time(1));
+    }
 }

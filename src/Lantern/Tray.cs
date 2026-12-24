@@ -24,6 +24,16 @@ internal sealed class Tray : IDisposable
 
     public void Say(string text) { if (_icon.Visible) _icon.ShowBalloonTip(6000, "Lantern", text, Forms.ToolTipIcon.None); }
 
+    /// <summary>Also when the icon is not there: then it comes for as long as the message is up.</summary>
+    /// <param name="after">Puts the icon back to how it should be.</param>
+    public async void SayAnyway(string text, Action after)
+    {
+        _icon.Visible = true;
+        Say(text);
+        await Task.Delay(12000);
+        after();
+    }
+
     public void Dispose()
     {
         _icon.Visible = false;                                  // otherwise Windows leaves a dead icon behind

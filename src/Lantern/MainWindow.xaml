@@ -21,6 +21,7 @@
           <ListBoxItem Content="Chat" Padding="12,9"/>
           <ListBoxItem Content="1v1" Padding="12,9"/>
           <ListBoxItem Content="Timers" Padding="12,9"/>
+          <ListBoxItem Content="Perks" Padding="12,9"/>
           <ListBoxItem Content="Settings" Padding="12,9"/>
           <ListBoxItem Content="Safety" Padding="12,9"/>
           <ListBoxItem Content="Updates" Padding="12,9"/>
@@ -232,7 +233,7 @@
               <Button x:Name="LeaveButton" Content="Leave" Click="LeaveLobbyClicked" HorizontalAlignment="Left" Margin="0,18,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Body}" FontSize="13" Text="Everybody stays in the lobby until they leave it. You can close Lantern: next time you are back in it by yourself. While the host is away the others still share maps and the 1v1, only nobody new can join. Messages are encrypted with the invite code and passed on by ntfy.sh, a free relay: players never connect to each other, so nobody sees your IP address. Only your lobby name and the map are sent, and the names, times and score of a 1v1 if somebody shares one. Give the code only to people you play with."/>
+          <TextBlock Style="{StaticResource Body}" FontSize="13" Text="Everybody stays in the lobby until they leave it. You can close Lantern: next time you are back in it by yourself. While the host is away the others still share maps and the 1v1, only nobody new can join. Messages are encrypted with the invite code and passed on by ntfy.sh, a free relay: players never connect to each other, so nobody sees your IP address. Only your lobby name and the map are sent, the names, times and score of a 1v1 if somebody shares one, the bans of a map draw and the perks you roll. Give the code only to people you play with."/>
         </StackPanel>
       </ScrollViewer>
 
@@ -272,6 +273,15 @@
                 <StackPanel Margin="0,0,20,8" Width="150"><TextBlock x:Name="SecondsText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="SecondsSlider" Minimum="5" Maximum="120" ValueChanged="SliderMoved"/></StackPanel>
                 <StackPanel Margin="0,0,20,8" Width="190"><TextBlock x:Name="LimitText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="LimitSlider" Minimum="50" Maximum="1500" SmallChange="50" TickFrequency="50" IsSnapToTickEnabled="True" ValueChanged="SliderMoved"/></StackPanel>
               </WrapPanel>
+              <Expander Header="Languages I understand" Margin="0,8,0,0">
+                <StackPanel Margin="0,12,0,0">
+                  <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="0,0,0,8" Text="Messages in these languages are left as they are: no translation over the game, and on the Home page as they were written."/>
+                  <ItemsControl x:Name="UnderstoodList">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding In, Mode=OneTime}" Click="UnderstoodClicked" Width="200"/></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Expander>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -309,6 +319,7 @@
               <WrapPanel>
                 <TextBlock Text="Wins the match" Style="{StaticResource Label}" Margin="0,0,12,8"/>
                 <ComboBox x:Name="DuelFirstToBox" Width="190" SelectionChanged="DuelFirstToPicked" Margin="0,0,20,8" AutomationProperties.Name="Wins the match"/>
+                <CheckBox x:Name="DuelCountdownBox" Content="Count down 3, 2, 1 with a beep before a clock starts" Click="DuelCountdownClicked" Margin="0,0,20,8"/>
                 <Button x:Name="DuelCopyButton" Content="Copy result" Click="DuelCopyClicked" Margin="0,0,0,8"/>
               </WrapPanel>
               <TextBlock x:Name="DuelRounds" Style="{StaticResource Body}" FontFamily="Consolas" Margin="0,4,0,0"/>
@@ -317,7 +328,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Map draw" Style="{StaticResource H2}"/>
-              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,12" Text="Click a map to ban it, once more to take that back. The players take turns, and one person clicks for everybody. Then draw one of the rest. In a lobby everybody gets that map."/>
+              <TextBlock x:Name="DrawHelp" Style="{StaticResource Body}" Margin="0,6,0,12"/>
               <WrapPanel>
                 <Button x:Name="DrawButton" Style="{StaticResource Main}" Content="Draw a map" Click="DrawClicked" Margin="0,0,8,8"/>
                 <Button x:Name="ClearBansButton" Content="Clear the bans" Click="ClearBansClicked" Margin="0,0,16,8"/>
@@ -432,6 +443,44 @@
               <StackPanel Margin="0,0,20,0"><TextBlock Text="Place" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="TimersPlaceBox" Width="160" SelectionChanged="TimersPlaced"><ComboBoxItem Content="Left" Tag="left"/><ComboBoxItem Content="Right" Tag="right"/></ComboBox></StackPanel>
               <StackPanel Width="190"><TextBlock x:Name="TimersSizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="TimersSizeSlider" Minimum="3" Maximum="6" ValueChanged="TimersSized"/></StackPanel>
             </WrapPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Perks -->
+      <ScrollViewer x:Name="PerksPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel>
+          <TextBlock Text="Perks" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Roll a random build, and be told when a perk you wait for is in the shrine. Nothing here is read from the game."/>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Random build" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+              <WrapPanel>
+                <ComboBox x:Name="RollBox" Width="150" SelectionChanged="RollSidePicked" Margin="0,0,10,8" AutomationProperties.Name="Survivor or killer"><ComboBoxItem Content="Survivor" Tag="survivor"/><ComboBoxItem Content="Killer" Tag="killer"/></ComboBox>
+                <Button x:Name="RollButton" Style="{StaticResource Main}" Content="Roll four perks" Click="RollClicked" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <TextBlock x:Name="RollText" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+              <TextBlock x:Name="RollNote" Style="{StaticResource Body}" Margin="0,8,0,0"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="My perks" Style="{StaticResource H2}"/>
+              <TextBlock x:Name="PerkNote" Style="{StaticResource Body}" Margin="0,6,0,12"/>
+              <Button x:Name="PerksButton" Content="Get the list of perks" Click="GetPerksClicked" HorizontalAlignment="Left"/>
+              <StackPanel x:Name="PerkPart">
+                <TextBox x:Name="PerkSearch" TextChanged="PerkSearched" Margin="0,0,0,10" AutomationProperties.Name="Search perks"/>
+                <ListBox x:Name="PerkList" Height="380" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                  <ListBox.ItemTemplate><DataTemplate>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="90"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Name}" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Side}" Foreground="{StaticResource Quiet}" FontSize="13" VerticalAlignment="Center"/>
+                      <CheckBox Grid.Column="2" Content="I have it" IsChecked="{Binding Own, Mode=TwoWay}" Tag="{Binding Name}" Click="PerkOwnClicked"/>
+                      <CheckBox Grid.Column="3" Content="Tell me when it is in the shrine" IsChecked="{Binding Wanted, Mode=TwoWay}" Tag="{Binding Name}" Click="PerkWantedClicked"/>
+                    </Grid></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+              </StackPanel>
+            </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>
@@ -558,7 +607,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Every connection since start" Style="{StaticResource H2}"/>
-              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol while the shrine and events are switched on, and for updates api.github.com and release-assets.githubusercontent.com."/>
+              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, and for updates api.github.com and release-assets.githubusercontent.com."/>
               <TextBlock x:Name="NoNet" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Text="None so far."/>
               <ItemsControl x:Name="NetList"><ItemsControl.ItemTemplate><DataTemplate>
                 <TextBlock Style="{StaticResource Body}" FontSize="13" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>

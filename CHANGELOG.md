@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0 - 2026-12-24
+
+- New: in a lobby everybody bans maps on their own PC, and all see it at once. Everybody who takes part needs this version.
+- New: 1v1 clocks can count down 3, 2, 1 with a beep before they start. It is off until you tick it on the 1v1 page. The key once more cancels it.
+- New: a Perks page. Roll four random perks for survivor or killer, without the ones you do not have. In a lobby the others see what you rolled.
+- New: pick perks you wait for, and Lantern tells you once when one is in the Shrine of Secrets. Both ask dbd.tricky.lol, but only once you use them.
+- New: languages you understand, on the Chat page. Messages in these are left as they are.
+
 ## 0.18.0 - 2026-12-24
 
 - New: map style "No numbers", the dark maps without the numbers of the clock. Lantern downloads these pictures once after the update.
