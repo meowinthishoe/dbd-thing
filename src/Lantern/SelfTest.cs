@@ -231,6 +231,14 @@ internal static class SelfTest
                 await Until(() => main.ChatState.Text.StartsWith("Waiting for the chat", StringComparison.Ordinal), 15, "without the bar for typing it is no chat");
                 bar.Visibility = Visibility.Visible;
                 await Until(() => main.ChatState.Text.StartsWith("New text", StringComparison.Ordinal), 15, "the chat was not read again");
+                Window? Lines() => Application.Current.Windows.OfType<ChatOverlay>().FirstOrDefault(w => w.IsVisible);
+                main.SwitchChat(on: false);                     // what the key does
+                Need(!engine.Settings.ChatOn && main.ChatOnBox.IsChecked == false && Lines() is not null, "the key does not switch it off, or does not say so");
+                await Until(() => main.ChatState.Text == "Off." && Lines() is null, 10, "the note stays: " + main.ChatState.Text);
+                main.SwitchChat(on: true);
+                Need(engine.Settings.ChatOn && main.ChatOnBox.IsChecked == true && Lines() is not null, "the key does not switch it on again");
+                await Until(() => main.ChatState.Text.StartsWith("New text", StringComparison.Ordinal), 15, "not read after it was switched on again: " + main.ChatState.Text);
+                main.ChatOnBox.IsChecked = false;
                 (engine.Settings.ChatOn, engine.Settings.GeminiKey, engine.Settings.ChatArea) = (false, "", default);
                 engine.ChatChanged();
                 chat.Visibility = Visibility.Collapsed;

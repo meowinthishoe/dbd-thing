@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.1 - 2026-12-24
+
+- Changed: Ctrl+Alt+T now turns the chat translation on or off, just like the box "Translate the chat". In the game a short note says which. Before, it only hid the translations, did not say so, and seemed to do nothing when there were none to hide.
+
 ## 0.20.0 - 2026-12-24
 
 - New: in a lobby everybody bans maps on their own PC, and all see it at once. Everybody who takes part needs this version.

@@ -65,7 +65,7 @@
               <StackPanel>
                 <TextBlock Text="Chat translation" Style="{StaticResource H2}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Ellipse x:Name="ChatDot" Width="9" Height="9" Margin="0,1,8,0" Fill="{StaticResource Quiet}"/><TextBlock x:Name="ChatState" Style="{StaticResource Body}" MaxWidth="480"/></StackPanel>
-                <TextBlock Style="{StaticResource Body}" Margin="0,8,0,0" FontSize="13"><Run x:Name="ChatKeysHint" Foreground="{StaticResource Ink}"/> hides or shows the translations.</TextBlock>
+                <TextBlock Style="{StaticResource Body}" Margin="0,8,0,0" FontSize="13"><Run x:Name="ChatKeysHint" Foreground="{StaticResource Ink}"/> turns the translation on or off.</TextBlock>
               </StackPanel>
               <CheckBox x:Name="ChatOnBox" Grid.Column="1" Content="Translate the chat" VerticalAlignment="Center" Click="SettingClicked"/>
             </Grid>
@@ -508,8 +508,8 @@
                 <Button x:Name="MapKeysButton" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the map"/>
                 <TextBlock Grid.Row="1" Text="Open the map search" Style="{StaticResource Label}" Margin="0,0,24,8"/>
                 <Button x:Name="SearchKeysButton" Grid.Row="1" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: open the map search"/>
-                <TextBlock Grid.Row="2" Text="Show or hide the translations" Style="{StaticResource Label}" Margin="0,0,24,8"/>
-                <Button x:Name="ChatKeysButton" Grid.Row="2" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the translations"/>
+                <TextBlock Grid.Row="2" Text="Turn the chat translation on or off" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="ChatKeysButton" Grid.Row="2" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: turn the chat translation on or off"/>
                 <TextBlock Grid.Row="3" Text="Write a reply" Style="{StaticResource Label}" Margin="0,0,24,8"/>
                 <Button x:Name="ReplyKeysButton" Grid.Row="3" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: write a reply"/>
                 <TextBlock Grid.Row="4" Text="Show the map large" Style="{StaticResource Label}" Margin="0,0,24,8"/>

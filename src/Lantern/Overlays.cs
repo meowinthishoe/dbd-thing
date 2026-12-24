@@ -125,13 +125,29 @@ internal sealed class ChatOverlay : OverlayWindow
         if (m.IsName) text.Inlines.Add(new System.Windows.Documents.Run(m.Original + " = ") { Foreground = Brushes.LightGray });
         if (m.Player.Length > 0) text.Inlines.Add(new System.Windows.Documents.Run(m.Player + ": ") { Foreground = Brushes.LightGray });
         text.Inlines.Add(new System.Windows.Documents.Run(m.Translation) { FontWeight = FontWeights.SemiBold });
-        _lines.Children.Add(new Border
+        Add(text, seconds);
+    }
+
+    private Border? _note;
+
+    /// <summary>A few words about Lantern itself, for a moment. Only the last ones are kept.</summary>
+    public void Say(string words, int size)
+    {
+        if (_note is not null) _lines.Children.Remove(_note);
+        _note = Add(new TextBlock { Text = words, TextWrapping = TextWrapping.Wrap, FontSize = size, Foreground = Look.Amber }, 3);
+    }
+
+    private Border Add(TextBlock text, int seconds)
+    {
+        var line = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(215, 16, 18, 22)), CornerRadius = new CornerRadius(4), Padding = new Thickness(9, 4, 9, 5),
             Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = text, Tag = DateTime.Now.AddSeconds(seconds),
-        });
+        };
+        _lines.Children.Add(line);
         while (_lines.Children.Count > 8) _lines.Children.RemoveAt(0);
         _clock.Start();
+        return line;
     }
 
     public void Clear() => _lines.Children.Clear();

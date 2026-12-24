@@ -39,7 +39,6 @@ internal sealed class Engine : IDisposable
     private bool _picture;                 // there is a picture for it
     private DateTime _previewUntil;
     private (string Id, DateTime Until) _dismissed = ("", default);
-    private bool _chatHidden;
     private string? _keyProblem;
 
     /// <summary>false the very first time Lantern is opened.</summary>
@@ -460,7 +459,7 @@ internal sealed class Engine : IDisposable
             _timersOverlay.ShowAt(OverlayPlacement.Timers(game?.Bounds ?? PrimaryScreen(), Settings.TimersRight, Settings.TimersSize, Timers.Count, TimersOverlay.Aspect));
         else if (_timersOverlay.IsVisible) _timersOverlay.Hide();
 
-        if (!_chatHidden && _chatOverlay.HasLines && Settings.ChatArea.IsUsable && game?.InFront == true)
+        if (_chatOverlay.HasLines && Settings.ChatArea.IsUsable && game?.InFront == true)
             _chatOverlay.ShowAt(OverlayPlacement.Chat(game.Bounds, Settings.ChatArea.On(game.Bounds)));
         else if (_chatOverlay.IsVisible) _chatOverlay.Hide();
     }
@@ -843,9 +842,12 @@ internal sealed class Engine : IDisposable
             [Vault.Open(s.GeminiKey), Vault.Open(s.ClaudeKey), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Lobby?.Invite.Code ?? ""]);
     }
 
-    public void ToggleChat()
+    /// <summary>The user switched the translation on or off, maybe in the middle of the game: said there for a moment.</summary>
+    public void ChatSwitched()
     {
-        _chatHidden = !_chatHidden;
+        ChatChanged(again: false);
+        if (!Settings.ChatOn) _chatOverlay.Clear();
+        _chatOverlay.Say(!Settings.ChatOn ? "Chat translation off" : StoredKey.Length == 0 ? "Chat translation needs an API key first" : "Chat translation on", Settings.ChatTextSize);
         Place(GameWindow.Find());
     }
 

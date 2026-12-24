@@ -24,7 +24,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 |---|---|
 | Ctrl+Alt+M | show or hide the map, also one that waits for the match |
 | Ctrl+Alt+F | open the map search |
-| Ctrl+Alt+T | show or hide the translations |
+| Ctrl+Alt+T | turn the chat translation on or off |
 | Ctrl+Alt+R | write a reply in another language |
 | F1 | 1v1: start or stop the clock |
 | F2 | 1v1: the other player |

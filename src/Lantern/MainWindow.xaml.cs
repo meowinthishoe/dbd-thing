@@ -328,7 +328,7 @@ public partial class MainWindow : Window
     {
         if (message != Native.WmHotKey) return 0;
         if (w == MapKey) _engine.ToggleMap();
-        if (w == ChatKey) _engine.ToggleChat();
+        if (w == ChatKey) SwitchChat(!_engine.Settings.ChatOn);
         if (w == SearchKeyId) OpenSearch();
         if (w == ReplyKeyId) OpenReply();
         if (w == DuelKey) _engine.ChangeDuel(d => d.StartOrStop());
@@ -815,14 +815,24 @@ public partial class MainWindow : Window
         ShowTray();
         if (sender == ChatOnBox)
         {
-            s.ChatOn = ChatOnBox.IsChecked == true;
-            _engine.ChatChanged(again: false);
-            ShowTexts();
-            if (s.ChatOn && (_engine.StoredKey.Length == 0 || !s.ChatArea.IsUsable)) ShowPage(3);      // straight to the missing step
+            SwitchChat(ChatOnBox.IsChecked == true);
+            return;
         }
         _engine.Save();
         if (sender == NamesBox) _engine.RefreshMap();
         if (sender == HideOldBox) ShowFound();
+        if (HomePage.IsVisible) ShowProfiles();
+    }
+
+    /// <summary>By the box or by its key.</summary>
+    internal void SwitchChat(bool on)
+    {
+        var s = _engine.Settings;
+        ChatOnBox.IsChecked = s.ChatOn = on;                    // this does not count as a click
+        _engine.ChatSwitched();
+        ShowTexts();
+        if (on && (_engine.StoredKey.Length == 0 || !s.ChatArea.IsUsable)) ShowPage(3);      // straight to the missing step
+        _engine.Save();
         if (HomePage.IsVisible) ShowProfiles();
     }
 
