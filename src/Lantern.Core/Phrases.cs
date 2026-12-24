@@ -4,6 +4,9 @@ namespace Lantern.Core;
 public sealed class Phrase
 {
     public string Text { get; set; } = "";
+    /// <summary>Copies it from inside the game; empty until the user picks some.</summary>
+    public string Keys { get; set; } = "";
+    public string KeysBehind => Keys.Length > 0 ? "   " + Keys : "";
     /// <summary>By the language the player understands and the one it was translated into.</summary>
     public Dictionary<string, Reply> Said { get; set; } = [];
 
@@ -38,8 +41,11 @@ public static class Phrases
         var good = new List<Phrase>();
         foreach (var p in all ?? [])
             if (p is not null && Add(good, p.Text ?? ""))
+            {
+                good[^1].Keys = p.Keys ?? "";
                 foreach (var (key, reply) in p.Said ?? [])
                     if (reply is { Text.Length: > 0 and <= 1000 }) good[^1].Said[key] = reply with { Back = reply.Back ?? "" };
+            }
         return good;
     }
 

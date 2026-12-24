@@ -175,3 +175,119 @@ public class ReportTests
         Assert.Contains("Last errors: none", Report.Make([], [], [], "", []));
     }
 }
+
+public class ChosenKeysTests
+{
+    [Fact]
+    public void Nothing_has_a_key_until_the_user_gives_it_one()
+    {
+        var s = new Settings().Checked();
+        Assert.Equal("", s.BigMapKeys);
+        Assert.All(s.Phrases!, p => Assert.Equal("", p.Keys));
+        Assert.False(s.TimersSound);
+        Assert.Equal(2, s.DuelPlayers);
+    }
+
+    [Fact]
+    public void Chosen_keys_are_kept_and_never_used_twice()
+    {
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        var s = new Settings { BigMapKeys = "ctrl+alt+b" }.Checked();
+        (s.Phrases![0].Keys, s.Phrases[1].Keys, s.Phrases[2].Keys) = ("Ctrl+Alt+1", "Ctrl+Alt+B", "F1");      // the second is the map's, the third the 1v1's
+        s.Save(file);
+        s = Settings.Load(file);
+        File.Delete(file);
+        Assert.Equal("Ctrl+Alt+B", s.BigMapKeys);
+        Assert.Equal(["Ctrl+Alt+1", "", ""], s.Phrases!.Select(p => p.Keys));
+        Assert.Equal("F1", s.DuelKeys);
+    }
+}
+
+public class ChimeTests
+{
+    [Fact]
+    public void Sounds_once_for_a_timer_that_ran_out()
+    {
+        var now = TimeSpan.Zero;
+        var t = new Timers(() => now);
+        t.StartOrStop(0, 5);
+        t.StartOrStop(1, 5);
+        t.StartOrStop(1, 5);                                   // stopped: no sound
+        Assert.False(t.RanOut());
+        now = TimeSpan.FromSeconds(5.05);
+        Assert.True(t.RanOut());
+        Assert.False(t.RanOut());
+        t.StartOrStop(0, 1);
+        now += TimeSpan.FromSeconds(9);
+        Assert.True(t.RanOut());
+    }
+
+    [Fact]
+    public void Is_a_short_and_quiet_sound()
+    {
+        var wav = Chime.Wav();
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(wav, 0, 4));
+        Assert.Equal((wav.Length - 8, wav.Length - 44), (BitConverter.ToInt32(wav, 4), BitConverter.ToInt32(wav, 40)));
+        var samples = Enumerable.Range(0, (wav.Length - 44) / 2).Select(i => Math.Abs((int)BitConverter.ToInt16(wav, 44 + 2 * i))).ToList();
+        Assert.InRange(samples.Max(), 2000, 9000);
+        Assert.InRange(samples.Count, 5000, 15000);
+        Assert.True(samples[0] < 100 && samples[^1] < 100);
+    }
+}
+
+public class SharedWordsTests
+{
+    [Fact]
+    public void A_friend_gets_the_words_and_keeps_their_own()
+    {
+        List<TaughtWord> mine = [], theirs = [];
+        GameWords.Teach(mine, "KOHLETURM", "coal-tower");
+        GameWords.Teach(mine, "BEREIT", TaughtWord.Button);
+        GameWords.Teach(theirs, "Bereit", TaughtWord.Menu);
+        var text = GameWords.Share(mine, "de-DE");
+        Assert.Equal((1, 1, "de-DE"), GameWords.Take(theirs, "here you go:\n\n" + text));
+        Assert.Equal([TaughtWord.Menu, "coal-tower"], theirs.Select(w => w.Means));
+        Assert.Equal((0, 2, "de-DE"), GameWords.Take(theirs, text));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("KOHLETURM = coal-tower")]
+    public void Something_else_is_said_to_be_something_else(string? text) => Assert.Null(GameWords.Take([], text));
+
+    [Fact]
+    public void Lines_that_make_no_sense_are_left_out()
+    {
+        List<TaughtWord> all = [];
+        Assert.Equal((1, 0, ""), GameWords.Take(all, "Lantern words <b>\nx\n = coal-tower\nTurm = no-such-map\nKohle = turm = coal-tower"));
+        Assert.Equal("Kohle = turm", all.Single().Text);
+    }
+}
+
+public class SetupCheckTests
+{
+    private static readonly SetupFacts Fine = new() { GameThere = true, PictureSeen = true, CanRead = true, English = true, AutoMap = true, MapRead = "Coal Tower", Pictures = 57, ChatOn = true, KeySaved = true, ChatMarked = true };
+
+    [Fact]
+    public void All_good() => Assert.All(SetupCheck.Look(Fine), l => Assert.Equal(SetupState.Good, l.State));
+
+    [Fact]
+    public void Everything_that_is_missing_says_what_to_do()
+    {
+        static SetupLine Only(SetupFacts f) => Assert.Single(SetupCheck.Look(f), l => l.State != SetupState.Good);
+        Assert.Contains("borderless", Only(Fine with { PictureSeen = false }).Text);
+        Assert.Contains("Click into the game", Only(Fine with { PictureSeen = null }).Text);
+        Assert.Contains("Start Dead by Daylight", Only(Fine with { GameThere = false }).Text);
+        Assert.Contains("minimized", Only(Fine with { Minimized = true }).Text);
+        Assert.Contains("add English", Only(Fine with { CanRead = false }).Text);
+        Assert.Contains("Download", Only(Fine with { Pictures = 0 }).Text);
+        Assert.Contains("F1", Only(Fine with { KeysTaken = ["F1"] }).Text);
+        Assert.Contains("step 1", Only(Fine with { KeySaved = false }).Text);
+        Assert.Contains("step 2", Only(Fine with { ChatMarked = false }).Text);
+        Assert.Equal("busy", Only(Fine with { ChatProblem = "busy" }).Text);
+        Assert.Equal(SetupState.NotNeeded, Only(Fine with { ChatOn = false, KeySaved = false }).State);
+        Assert.Equal(SetupState.Waiting, Only(Fine with { MapRead = null }).State);
+        Assert.DoesNotContain(SetupCheck.Look(Fine with { AutoMap = false, ChatOn = false, PictureSeen = null }), l => l.State is SetupState.Waiting or SetupState.Wrong);
+    }
+}

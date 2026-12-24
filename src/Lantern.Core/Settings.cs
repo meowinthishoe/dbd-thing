@@ -35,11 +35,16 @@ public sealed class Settings
     public string SearchKeys { get; set; } = UsualSearchKeys;
     public const string UsualMapKeys = "Ctrl+Alt+M", UsualChatKeys = "Ctrl+Alt+T", UsualSearchKeys = "Ctrl+Alt+F";
     public string ReplyKeys { get; set; } = "Ctrl+Alt+R";
+    public string BigMapKeys { get; set; } = "";               // none until the user picks some, like those of the phrases
 
     // 1v1
     public bool DuelOn { get; set; }                           // only then are its keys taken from other programs
     public string DuelNameA { get; set; } = "";
     public string DuelNameB { get; set; } = "";
+    public string DuelNameC { get; set; } = "";
+    public string DuelNameD { get; set; } = "";
+    public int DuelPlayers { get; set; } = 2;                  // with three or four the winner stays
+    [JsonIgnore] public IReadOnlyList<string> DuelNames => [DuelNameA, DuelNameB, DuelNameC, DuelNameD];
     public string DuelPlace { get; set; } = "TopMiddle";       // TopLeft | TopMiddle | TopRight
     public int DuelSize { get; set; } = 8;                     // percent of the game's height
     public string DuelKeys { get; set; } = "F1";
@@ -53,6 +58,7 @@ public sealed class Settings
     public bool TimersOn { get; set; }                         // only then are their keys taken from other programs
     public bool TimersRight { get; set; }                      // on the right side of the game instead of the left one
     public int TimersSize { get; set; } = 4;                   // of each, in percent of the game's height
+    public bool TimersSound { get; set; }                      // a short tone when one has run out
     public List<TimerSetup> Timers { get; set; } = [];         // always three, see Checked
     private static readonly int[] UsualSeconds = [60, 30, 10];
 
@@ -65,6 +71,7 @@ public sealed class Settings
 
     // Lobby
     public string PlayerName { get; set; } = "";
+    public LobbySeat? Seat { get; set; }                       // the lobby the player is in, also while Lantern is closed
 
     // Chat
     public bool ChatOn { get; set; }
@@ -146,7 +153,9 @@ public sealed class Settings
         SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;
         if (MapKeys == ChatKeys || MapKeys == SearchKeys || ChatKeys == SearchKeys) (MapKeys, ChatKeys, SearchKeys) = (UsualMapKeys, UsualChatKeys, UsualSearchKeys);
         CheckNewerKeys();
+        if (Seat is { IsSound: false }) Seat = null;
         Phrases = Phrases is null ? Core.Phrases.Usual() : Core.Phrases.Checked(Phrases);
+        CheckChosenKeys();
         GameWords = Core.GameWords.Checked(GameWords);
         GameLanguage = GameLanguage is { Length: <= 20 } language && language.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') ? language : "";
         GeminiKey ??= "";
@@ -156,10 +165,23 @@ public sealed class Settings
         return this;
     }
 
+    /// <summary>Keys that only the user gives out: one that is in use already is dropped, never replaced by another.</summary>
+    private void CheckChosenKeys()
+    {
+        var used = new HashSet<string>([MapKeys, ChatKeys, SearchKeys, ReplyKeys, DuelKeys, DuelSwitchKeys, DuelClearKeys, DuelUndoKeys, .. Timers.Select(t => t.Keys)]);
+        BigMapKeys = Mine(BigMapKeys);
+        foreach (var p in Phrases!) p.Keys = Mine(p.Keys);
+
+        string Mine(string keys) => Shortcut.Parse(keys)?.ToString() is { } good && used.Add(good) ? good : "";
+    }
+
     private void CheckNewerKeys()
     {
         DuelNameA = Lobby.CleanName(DuelNameA);
         DuelNameB = Lobby.CleanName(DuelNameB);
+        DuelNameC = Lobby.CleanName(DuelNameC);
+        DuelNameD = Lobby.CleanName(DuelNameD);
+        DuelPlayers = Math.Clamp(DuelPlayers, 2, Duel.MostPlayers);
         if (DuelPlace is not ("TopLeft" or "TopMiddle" or "TopRight")) DuelPlace = "TopMiddle";
         DuelSize = Math.Clamp(DuelSize, 5, 16);
         // somebody may have picked one of these for the map long before there was a reply or a 1v1

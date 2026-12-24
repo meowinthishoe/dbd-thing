@@ -97,6 +97,35 @@ public sealed class GameWords
     public static List<TaughtWord> Checked(List<TaughtWord>? all) =>
         [.. (all ?? []).Where(w => w is { Text: not null, Means.Length: > 0 and <= 60 }).Select(w => w with { Text = Clean(w.Text) }).Where(w => NameText.Key(w.Text).Length >= 2).DistinctBy(w => NameText.Key(w.Text)).Take(Most)];
 
+    // ---- to give them to a friend who plays in the same language
+
+    private const string Title = "Lantern words", Is = " = ";
+
+    /// <param name="language">Of the text recognition, may be empty.</param>
+    public static string Share(IEnumerable<TaughtWord> words, string language) =>
+        string.Join("\r\n", words.Select(w => w.Text + Is + w.Means).Prepend($"{Title} {language}".Trim()));
+
+    /// <summary>Adds what a friend shared. Words that are known already keep the meaning this player gave them.</summary>
+    /// <returns>How many are new and how many were known; null when the text is something else.</returns>
+    public static (int New, int Known, string Language)? Take(List<TaughtWord> all, string? text)
+    {
+        if (text is null || text.Length > 100_000) return null;
+        var lines = text.Split('\n').Select(l => l.Trim()).SkipWhile(l => !l.StartsWith(Title, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (lines.Count == 0) return null;
+        var language = lines[0][Title.Length..].Trim();
+        if (language.Length > 20 || !language.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) language = "";
+        var (added, known) = (0, 0);
+        foreach (var line in lines.Skip(1))
+        {
+            var at = line.LastIndexOf(Is, StringComparison.Ordinal);
+            if (at <= 0) continue;
+            var key = NameText.Key(line[..at]);
+            if (all.Any(w => NameText.Key(w.Text) == key)) known++;
+            else if (Teach(all, line[..at], line[(at + Is.Length)..].Trim())) added++;
+        }
+        return (added, known, language);
+    }
+
     private static string Clean(string? text)
     {
         var line = new string([.. (text ?? "").Where(c => !char.IsControl(c))]).Trim();

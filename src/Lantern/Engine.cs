@@ -25,6 +25,7 @@ internal sealed class Engine : IDisposable
     private readonly DuelOverlay _duelOverlay = new();
     private readonly DispatcherTimer _duelClock = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private readonly TimersOverlay _timersOverlay = new();
+    private readonly NoteOverlay _noteOverlay = new();
     private readonly DispatcherTimer _timersClock = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private DuelWindow? _duelWindow;
     private MapWindow? _mapWindow;
@@ -74,6 +75,7 @@ internal sealed class Engine : IDisposable
         _http = GuardedHandler.CreateClient(Log);
         _duelClock.Tick += (_, _) => ShowDuel();
         _timersClock.Tick += (_, _) => ShowTimers();
+        Duel.SetPlayers(Settings.DuelPlayers);
         Duel.FirstTo = Settings.DuelFirstTo;
         WordsChanged();
     }
@@ -106,6 +108,7 @@ internal sealed class Engine : IDisposable
             Budget.Restore(Settings.UsedDay, Settings.UsedCount);
             ChatChanged();
             WordsChanged();
+            KeepSeat(anew: true);
         }
         else
         {
@@ -185,7 +188,9 @@ internal sealed class Engine : IDisposable
         else if (!_reader.Available) { MapStatus?.Invoke(Light.Trouble, "Windows text recognition is missing. Add English under Windows Settings > Language."); }
         else if (!there) MapStatus?.Invoke(Light.Waiting, "Waiting for the game window.");
         else if (game is not { InFront: true }) MapStatus?.Invoke(Light.Waiting, "Paused while the game is in the background.");
-        if (!_reader.Available || game is not { InFront: true }) return;
+        if (game is not { InFront: true }) return;
+        SeeIfVisible(game);
+        if (!_reader.Available) return;
 
         _busyReading = true;
         try
@@ -203,6 +208,7 @@ internal sealed class Engine : IDisposable
                 if (match is null) _recent.Add(lines);
                 if (match is not null) _scene.Hint(DateTime.Now);
                 map = _vote.Push(match);
+                if (map is not null) MapRead = map.Name;
             }
             var signs = new Signs(map is not null, false, false);
             if (map is null && (_mapShown || Settings.ChatOn || _scene.Now == Scene.Kind.Match || NotEnglish || _nothingYet > 150))
@@ -256,6 +262,31 @@ internal sealed class Engine : IDisposable
         return Shot.TakeForReading(area.On(game.Bounds), game.Bounds.Height, hard) is { } picture ? await _reader.ReadAsync(picture) : [];
     });
 
+    // ---- for the check of the setup
+
+    /// <summary>The last map that was read from the game since the start.</summary>
+    public string? MapRead { get; private set; }
+    private bool? _visible;
+    private int _black;
+
+    /// <summary>In a true full screen Windows only hands out black. Looked at until something was seen once.</summary>
+    private void SeeIfVisible(GameWindow game)
+    {
+        if (_visible == true) return;
+        var middle = Shot.Take(new Area(0.3, 0.3, 0.4, 0.4).On(game.Bounds));
+        if (middle is null) return;
+        for (var i = 0; i < middle.Bgra.Length; i++)
+            if (i % 4 != 3 && middle.Bgra[i] > 24) { _visible = true; return; }
+        if (++_black >= 5) _visible = false;                    // a loading screen is black, too, but not for so long
+    }
+
+    public SetupFacts Setup(IReadOnlyList<string> keysTaken) => new()
+    {
+        GameThere = GameWindow.Exists(), Minimized = GameWindow.Exists() && GameWindow.Find() is null, PictureSeen = _visible, CanRead = CanRead, English = !NotEnglish, AutoMap = Settings.AutoMap,
+        MapRead = MapRead, Pictures = Library.Count("classic") + Library.Count("dark"), KeysTaken = keysTaken, ChatOn = Settings.ChatOn, KeySaved = StoredKey.Length > 0,
+        ChatProblem = _keyProblem ?? _trouble, ChatMarked = Settings.ChatArea.IsUsable,
+    };
+
     private int _nothingYet;               // looks in a row without a word Lantern knows
 
     /// <summary>Then the lobby and the menu are always looked at, or there would be no words to pick from.</summary>
@@ -280,6 +311,7 @@ internal sealed class Engine : IDisposable
     public void ShowMap(MapInfo map)
     {
         if (!_mapShown || _map?.Id != map.Id) _outside = 0;
+        if (_map?.Id != map.Id) _big = false;
         _map = map;
         _mapShown = true;
         Draw(map);
@@ -292,11 +324,11 @@ internal sealed class Engine : IDisposable
         var callout = Library.Find(map, Settings.MapStyle);
         _drawnFor = Math.Max(GameWindow.Find()?.Bounds.Height ?? 0, PrimaryScreen().Height);
         // the own window can be pulled to any size; over the game only so much of the picture can be seen
-        var picture = callout is null ? null : Load(callout.Path, Settings.MapInWindow ? int.MaxValue : (_drawnFor * Settings.MapSize / 100 / 100 + 1) * 100);
+        var picture = callout is null ? null : Load(callout.Path, Settings.MapInWindow ? int.MaxValue : (_drawnFor * (_big ? BigSize : Settings.MapSize) / 100 / 100 + 1) * 100);
         _picture = picture is not null;
         // the classic pictures carry their name, the dark ones do not
         var note = callout is null ? "" : !callout.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style == "dark" && Settings.MapNames ? map.Name : "";
-        if (picture is not null) _mapOverlay.Set(picture, note, Settings.MapOpacity, Settings.MapRotation);
+        if (picture is not null) _mapOverlay.Set(picture, note, _big ? 100 : Settings.MapOpacity, Settings.MapRotation);
         if (!Settings.MapInWindow) return;
         if (_mapWindow is null)
         {
@@ -322,7 +354,7 @@ internal sealed class Engine : IDisposable
     public void HideMap(bool byUser)
     {
         if (byUser && _map is not null) _dismissed = (_map.Id, DateTime.Now.AddSeconds(45));
-        _mapShown = false;
+        _mapShown = _big = false;
         _previewUntil = default;
         if (byUser) _mapWindow?.Hide();                         // after a match it stays: it is in nobody's way there
         Place(GameWindow.Find());
@@ -336,6 +368,29 @@ internal sealed class Engine : IDisposable
             _scene.Asked(DateTime.Now);
             if (InMenu) PreviewMap(_map); else ShowMap(_map);
         }
+    }
+
+    private const int BigSize = 88;                             // percent of the game's height
+    private bool _big, _hiddenBefore;
+
+    public bool IsBig => _big;
+
+    /// <summary>Its key: the map large in the middle, also when it was hidden or has a window of its own. The same key puts everything back.</summary>
+    public void ToggleBigMap()
+    {
+        if (_map is not { } map) return;
+        if (_big)
+        {
+            _big = false;
+            if (_hiddenBefore) HideMap(byUser: true); else { _previewUntil = default; Draw(map); Place(GameWindow.Find()); }
+            return;
+        }
+        if (GameWindow.Find() is not { InFront: true }) return;                    // there would be nothing to see until much later
+        _hiddenBefore = !_mapShown;
+        if (_hiddenBefore) { _scene.Asked(DateTime.Now); ShowMap(map); }
+        _big = true;
+        Draw(map);
+        Place(GameWindow.Find());
     }
 
     /// <summary>Not so for a map that waits for the match while a menu is up: there the shortcut shows it.</summary>
@@ -378,7 +433,12 @@ internal sealed class Engine : IDisposable
         var preview = DateTime.Now < _previewUntil;
         var area = game?.Bounds ?? (preview ? PrimaryScreen() : default);
         var visible = !area.IsEmpty && (game?.InFront == true || preview);
-        if (_mapShown && _picture && !Settings.MapInWindow && visible && (preview || !InMenu))
+        if (_mapShown && _picture && visible && _big)
+        {
+            if (area.Height > _drawnFor) Draw(_map!);
+            _mapOverlay.ShowAt(OverlayPlacement.Map(area, 50, 50, BigSize, _mapOverlay.Aspect, Settings.MapRotation, area.Height / 60));
+        }
+        else if (_mapShown && _picture && !Settings.MapInWindow && visible && (preview || !InMenu))
         {
             if (area.Height > _drawnFor) Draw(_map!);           // the game went to a bigger screen
             _mapOverlay.ShowAt(OverlayPlacement.Map(area, Settings.MapX, Settings.MapY, Settings.MapSize, _mapOverlay.Aspect, Settings.MapRotation, area.Height / 60));
@@ -443,9 +503,9 @@ internal sealed class Engine : IDisposable
             else
             {
                 var players = Lobby.Players;
-                if (Settings.DuelNameA.Length + Settings.DuelNameB.Length == 0 && players.Count > 0)
+                if (Settings.DuelNames.All(n => n.Length == 0) && players.Count > 0)
                 {
-                    (Settings.DuelNameA, Settings.DuelNameB) = (players[0].Name, players.Count > 1 ? players[1].Name : "");
+                    NameDuel([.. players.Take(Duel.Players).Select(p => p.Name)]);
                     SaveSoon();
                     ShowDuel();
                     DuelTaken?.Invoke();
@@ -456,18 +516,26 @@ internal sealed class Engine : IDisposable
         LobbyChanged?.Invoke();
     }
 
+    /// <summary>The players beyond the ones given keep their names.</summary>
+    public void NameDuel(IReadOnlyList<string> names)
+    {
+        var n = names.Concat(Settings.DuelNames.Skip(names.Count)).ToList();
+        (Settings.DuelNameA, Settings.DuelNameB, Settings.DuelNameC, Settings.DuelNameD) = (n[0], n[1], n[2], n[3]);
+    }
+
     public void DuelNamed() { if (DuelShared) _namesDue = DateTime.Now.AddSeconds(1.5); }
 
     private void SendDuel()
     {
         _namesDue = null;
-        if (DuelShared) Lobby?.Share(Duel.State(Settings.DuelNameA, Settings.DuelNameB));
+        if (DuelShared) Lobby?.Share(Duel.State(Settings.DuelNames));
     }
 
     private void TakeDuel(DuelState state)
     {
         Duel.Take(state);
-        (Settings.DuelNameA, Settings.DuelNameB, Settings.DuelFirstTo) = (state.NameA, state.NameB, Duel.FirstTo);
+        NameDuel(state.Names ?? [state.NameA, state.NameB]);
+        (Settings.DuelFirstTo, Settings.DuelPlayers) = (Duel.FirstTo, Duel.Players);
         _namesDue = null;
         _duelClock.IsEnabled = Duel.Running;
         SaveSoon();
@@ -508,8 +576,8 @@ internal sealed class Engine : IDisposable
 
     private void ShowDuel()
     {
-        _duelOverlay.Board.Show(Duel, Settings.DuelNameA, Settings.DuelNameB);
-        _duelWindow?.Board.Show(Duel, Settings.DuelNameA, Settings.DuelNameB);
+        _duelOverlay.Board.Show(Duel, Settings.DuelNames);
+        _duelWindow?.Board.Show(Duel, Settings.DuelNames);
         DuelShown?.Invoke();
     }
 
@@ -545,8 +613,21 @@ internal sealed class Engine : IDisposable
         var trying = DateTime.Now < _timersPreview;
         _timersOverlay.Show(_timers, Settings.Timers, Settings.TimersRight, all: trying);
         _timersClock.IsEnabled = _timers.Any || trying;
+        if (_timers.RanOut() && Settings.TimersSound) Ring();
         TimersShown?.Invoke();
     }
+
+    private System.Media.SoundPlayer? _chime;
+
+    /// <summary>Goes on beside the program; a PC without a sound device stays silent.</summary>
+    public void Ring()
+    {
+        try { (_chime ??= new System.Media.SoundPlayer(new MemoryStream(Chime.Wav()))).Play(); }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or IOException) { }
+    }
+
+    /// <summary>Over the game for a moment. Without the game in front there is nobody to read it there.</summary>
+    public void SayOverGame(string text) { if (GameWindow.Find() is { InFront: true } game) _noteOverlay.Say(text, OverlayPlacement.Note(game.Bounds)); }
 
     // ---------------------------------------------------------------- lobby
 
@@ -554,13 +635,14 @@ internal sealed class Engine : IDisposable
     public event Action? LobbyChanged;
 
     /// <param name="wire">Only for the self-test: something else than the relay.</param>
-    public void EnterLobby(Invite invite, bool host, ILobbyWire? wire = null)
+    /// <param name="back">The place this player had before Lantern was closed.</param>
+    public void EnterLobby(Invite invite, bool host, ILobbyWire? wire = null, LobbySeat? back = null)
     {
         LeaveLobby();
         // the listener is made and closed with the lobby: without one there is no connection to the relay
-        var lobby = new Lobby(invite, Settings.PlayerName, host, wire ?? new Relay(_http, GuardedHandler.CreateListener(Log), invite.Channel));
+        var lobby = new Lobby(invite, Settings.PlayerName, host, wire ?? new Relay(_http, GuardedHandler.CreateListener(Log), invite.Channel), back: back);
         Lobby = lobby;
-        lobby.Changed += () => _ui.BeginInvoke(() => { if (Lobby == lobby) LobbyChanged?.Invoke(); });
+        lobby.Changed += () => _ui.BeginInvoke(() => { if (Lobby == lobby) { KeepSeat(); LobbyChanged?.Invoke(); } });
         lobby.MapPicked += (map, by) => _ui.BeginInvoke(() =>
         {
             if (Lobby != lobby || (_mapShown && _map?.Id == map.Id)) return;
@@ -575,7 +657,41 @@ internal sealed class Engine : IDisposable
         });
         lobby.Start();
         if (host && CurrentMap is { } now) lobby.Pick(now, byHand: false);
+        KeepSeat();
         LobbyChanged?.Invoke();
+    }
+
+    /// <summary>Into the lobby this player was in when Lantern was closed. Nobody leaves a lobby by closing Lantern.</summary>
+    public void ReturnToLobby(ILobbyWire? wire = null)
+    {
+        if (Lobby is not null || Settings.Seat is not { } seat) return;
+        if (Invite.Parse(Vault.Open(seat.Code)) is { } invite) EnterLobby(invite, seat.Host, wire, seat);
+        else { Settings.Seat = null; SaveSoon(); }              // the settings come from another PC or user
+    }
+
+    private (string Code, string Locked) _locked;
+
+    /// <summary>Writes down who is in the lobby, when that has changed.</summary>
+    private void KeepSeat(bool anew = false)
+    {
+        if (Lobby?.Seat is not { } seat) return;
+        if (_locked.Code != seat.Code) _locked = (seat.Code, Vault.Lock(seat.Code));
+        seat = seat with { Code = _locked.Locked };
+        if (!anew && Settings.Seat is { } old && old.Code == seat.Code && old.Me == seat.Me && old.Refused.SequenceEqual(seat.Refused) &&
+            old.Players.Select(p => p[0] + p[1]).SequenceEqual(seat.Players.Select(p => p[0] + p[1]))) return;
+        Settings.Seat = seat;
+        SaveSoon();
+    }
+
+    /// <summary>Closes the connection, but not the place in the lobby.</summary>
+    internal void PauseLobby()
+    {
+        if (Lobby is not { } lobby) return;
+        KeepSeat();
+        Lobby = null;
+        DuelShared = false;
+        _namesDue = null;
+        _leaving = lobby.PauseAsync();
     }
 
     public void LeaveLobby()
@@ -585,6 +701,8 @@ internal sealed class Engine : IDisposable
         DuelShared = false;
         _namesDue = null;
         _leaving = lobby.LeaveAsync();
+        Settings.Seat = null;
+        SaveSoon();
         LobbyChanged?.Invoke();
     }
 
@@ -670,8 +788,9 @@ internal sealed class Engine : IDisposable
             ("Maps", $"automatic {s.AutoMap}, own window {s.MapInWindow}, place {s.MapX}/{s.MapY}, size {s.MapSize}, hidden in menus {s.HideInMenus}, pictures {Library.Count("classic")} and {Library.Count("dark")}"),
             ("Text recognition", $"{_reader.Language}, {s.GameWords.Count} words taught"),
             ("Chat", $"on {s.ChatOn}, {s.Service}, key {(StoredKey.Length > 0 ? "saved" : "missing")}, area {(s.ChatArea.IsUsable ? $"{s.ChatArea.X:F3} {s.ChatArea.Y:F3} {s.ChatArea.Width:F3} {s.ChatArea.Height:F3}" : "not marked")}, {Budget.Used} of {s.DailyLimit} requests today, problem: {_keyProblem ?? _trouble ?? "none"}"),
-            ("Lobby", Lobby is null ? "none" : $"{Lobby.Status}, {Lobby.Players.Count} players, connected {Lobby.Online}, 1v1 shared {DuelShared}"),
-            ("1v1 and timers", $"{s.DuelOn}, {s.TimersOn}"),
+            ("Lobby", Lobby is null ? "none" : $"{Lobby.Status}, {Lobby.Players.Count} players, {Lobby.Players.Count(p => p.Away)} away, connected {Lobby.Online}, 1v1 shared {DuelShared}"),
+            ("1v1 and timers", $"{s.DuelOn} with {s.DuelPlayers} players, {s.TimersOn}"),
+            ("Picture of the game", _visible switch { true => "seen", false => "black", _ => "not looked at" }),
         ];
         return Report.Make(facts, _recent.Lines, Log.Snapshot().Take(10), errors,
             [Vault.Open(s.GeminiKey), Vault.Open(s.ClaudeKey), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Lobby?.Invite.Code ?? ""]);
@@ -798,12 +917,14 @@ internal sealed class Engine : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
-        LeaveLobby();
-        _leaving.Wait(TimeSpan.FromSeconds(2));                 // so the others see at once that this player left
+        PauseLobby();
+        _leaving.Wait(TimeSpan.FromSeconds(2));                 // so the others see at once that this player is away
         Save();
         _duelClock.Stop();
         _timersClock.Stop();
         _timersOverlay.Close();
+        _noteOverlay.Close();
+        _chime?.Dispose();
         _duelWindow?.Close();
         _duelOverlay.Close();
         _mapOverlay.Close();

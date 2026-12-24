@@ -25,11 +25,24 @@ public sealed class Timers(Func<TimeSpan>? clock = null)
 
     private readonly Func<TimeSpan> _clock = clock ?? (() => Stopwatch.GetElapsedTime(0));
     private readonly TimeSpan?[] _ends = new TimeSpan?[Count];
+    private readonly bool[] _told = new bool[Count];
 
-    public void StartOrStop(int timer, int seconds) =>
+    public void StartOrStop(int timer, int seconds)
+    {
+        _told[timer] = false;
         _ends[timer] = Left(timer) > TimeSpan.Zero ? null : _clock() + TimeSpan.FromSeconds(Math.Clamp(seconds, TimerSetup.Shortest, TimerSetup.Longest));
+    }
 
     public void Clear() => Array.Clear(_ends);
+
+    /// <summary>Whether one has run out since this was asked last. One that was stopped has not.</summary>
+    public bool RanOut()
+    {
+        var any = false;
+        for (var i = 0; i < Count; i++)
+            if (!_told[i] && _ends[i] is { } end && end <= _clock()) any = _told[i] = true;
+        return any;
+    }
 
     /// <summary>What is left; zero for a moment when it has run out; null when there is nothing to show.</summary>
     public TimeSpan? Left(int timer)
@@ -47,5 +60,38 @@ public sealed class Timers(Func<TimeSpan>? clock = null)
     {
         var s = (int)Math.Ceiling(left.TotalSeconds);
         return s < 60 ? $"{s}" : $"{s / 60}:{s % 60:00}";
+    }
+}
+
+/// <summary>The sound of a timer that has run out: two soft tones, made here, so there is no file to carry or to miss.</summary>
+public static class Chime
+{
+    private const int Rate = 22050;
+    private const double Loud = 0.16;                      // of what is possible: to be noticed beside the game, not to startle
+
+    /// <summary>A complete WAV file, 16 bit, one channel.</summary>
+    public static byte[] Wav()
+    {
+        var samples = new short[Rate * 45 / 100];
+        Add(0, 660);
+        Add(0.13, 880);
+        var file = new MemoryStream();
+        using var w = new BinaryWriter(file);
+        w.Write("RIFF"u8); w.Write(36 + samples.Length * 2); w.Write("WAVEfmt "u8);
+        w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(Rate); w.Write(Rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(samples.Length * 2);
+        foreach (var s in samples) w.Write(s);
+        w.Flush();
+        return file.ToArray();
+
+        void Add(double from, double pitch)
+        {
+            for (var i = (int)(from * Rate); i < samples.Length; i++)
+            {
+                var t = (double)i / Rate - from;
+                var end = Math.Min(1, (samples.Length - i) / (0.03 * Rate));            // no click where it starts or stops
+                samples[i] += (short)(short.MaxValue * Loud * Math.Min(1, t / 0.008) * Math.Exp(-9 * t) * end * Math.Sin(2 * Math.PI * pitch * t));
+            }
+        }
     }
 }

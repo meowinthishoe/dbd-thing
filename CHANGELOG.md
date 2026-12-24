@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0 - 2026-12-24
+
+- Changed: everybody stays in a lobby until they leave it. Closing Lantern or restarting the PC only makes you "away", and you are back by yourself the next time. While the host is away, the others still share maps and the 1v1. Everybody in the lobby needs this version for it.
+- New: a key for each quick phrase, which copies it from inside the game. None has a key until you pick one, on the Home page.
+- New: a key that shows the map large in the middle of the screen, and puts it back when you press it again. It has no key until you pick one on the Settings page.
+- New: 1v1 with three or four players, where the winner stays and the next in line comes in. Pick the number of players on the 1v1 page.
+- New: a short sound when a timer runs out. It is off until you switch it on.
+- New: words you taught Lantern for a game that is not in English can be copied for a friend, who adds them with one click.
+- New: "Check the setup" on the Home page says what is ready, what is missing and how to fix it.
+
 ## 0.16.0 - 2026-12-24
 
 - New: share a 1v1 with your lobby. Both players see the same names, clocks and score, both can use their keys, and friends can watch. Everybody who takes part needs this version.

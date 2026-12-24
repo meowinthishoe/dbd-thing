@@ -35,6 +35,19 @@
         <StackPanel>
           <TextBlock Text="Home" Style="{StaticResource H1}"/>
           <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Leave Lantern open while you play. Set the game to borderless or windowed so it can sit on top."/>
+          <Button x:Name="SetupButton" Content="Check the setup" Click="SetupClicked" HorizontalAlignment="Left" Margin="0,0,0,14"/>
+          <Border x:Name="SetupCard" Style="{StaticResource CardBox}" Visibility="Collapsed">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,10"><Button DockPanel.Dock="Right" Content="Close" Click="SetupClicked"/><TextBlock Text="Is everything ready?" Style="{StaticResource H2}" VerticalAlignment="Center"/></DockPanel>
+              <ItemsControl x:Name="SetupList"><ItemsControl.ItemTemplate><DataTemplate>
+                <DockPanel Margin="0,5">
+                  <Ellipse Width="9" Height="9" Margin="0,6,12,0" VerticalAlignment="Top" Fill="{Binding Colour}"/>
+                  <TextBlock Style="{StaticResource Label}" VerticalAlignment="Top" Width="150" LineHeight="20" Text="{Binding Title}"/>
+                  <TextBlock Style="{StaticResource Body}" Text="{Binding Text}"/>
+                </DockPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <TextBlock x:Name="SetupNote" Style="{StaticResource Body}" FontSize="13" Margin="0,8,0,0"/>
+            </StackPanel>
+          </Border>
           <TextBlock x:Name="KeysNote" Style="{StaticResource Body}" Foreground="{StaticResource Amber}" Margin="0,0,0,14" Visibility="Collapsed"/>
           <Border Style="{StaticResource CardBox}">
             <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -85,10 +98,16 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate><DataTemplate>
                   <StackPanel Orientation="Horizontal" Margin="0,0,12,8">
-                    <Button Click="PhraseClicked" Tag="{Binding}"><TextBlock Text="{Binding Text}" MaxWidth="260" TextTrimming="CharacterEllipsis"/></Button>
+                    <Button Click="PhraseClicked" Tag="{Binding}"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Text}" MaxWidth="260" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding KeysBehind, Mode=OneWay}" Foreground="{StaticResource Quiet}"/></StackPanel></Button>
                     <Button Content="×" Click="DropPhraseClicked" Tag="{Binding}" Padding="8,5" Margin="2,0,0,0" ToolTip="Remove this phrase" AutomationProperties.Name="Remove this phrase"/>
                   </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
               </ItemsControl>
+              <Expander x:Name="PhraseKeysBox" Header="Keys for the quick phrases" Margin="0,8,0,0">
+                <StackPanel Margin="0,12,0,0">
+                  <Grid x:Name="PhraseKeyRows" HorizontalAlignment="Left"/>
+                  <TextBlock x:Name="PhraseKeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
+                </StackPanel>
+              </Expander>
             </StackPanel>
           </Border>
           <TextBlock Text="Translated messages" Style="{StaticResource H2}" Margin="0,10,0,10"/>
@@ -183,7 +202,7 @@
               <Button x:Name="LeaveButton" Content="Leave" Click="LeaveLobbyClicked" HorizontalAlignment="Left" Margin="0,18,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Body}" FontSize="13" Text="The person who creates the lobby runs it, so it ends when they close Lantern. Messages are encrypted with the invite code and passed on by ntfy.sh, a free relay: players never connect to each other, so nobody sees your IP address. Only your lobby name and the map are sent, and the names, times and score of a 1v1 if somebody shares one. Give the code only to people you play with."/>
+          <TextBlock Style="{StaticResource Body}" FontSize="13" Text="Everybody stays in the lobby until they leave it. You can close Lantern: next time you are back in it by yourself. While the host is away the others still share maps and the 1v1, only nobody new can join. Messages are encrypted with the invite code and passed on by ntfy.sh, a free relay: players never connect to each other, so nobody sees your IP address. Only your lobby name and the map are sent, and the names, times and score of a 1v1 if somebody shares one. Give the code only to people you play with."/>
         </StackPanel>
       </ScrollViewer>
 
@@ -237,6 +256,7 @@
             <StackPanel>
               <CheckBox x:Name="DuelOnBox" Content="Show the clocks over the game" Click="DuelClicked" Margin="0,0,0,12"/>
               <Border x:Name="DuelHost" Height="86" HorizontalAlignment="Left" Margin="0,0,0,14"/>
+              <TextBlock x:Name="DuelLine" Style="{StaticResource Body}" Margin="0,0,0,12" Visibility="Collapsed"/>
               <WrapPanel x:Name="DuelButtons">
                 <Button x:Name="DuelStartButton" Style="{StaticResource Main}" MinWidth="110" Click="DuelStartClicked" Margin="0,0,8,8"/>
                 <Button x:Name="DuelUndoButton" Content="Undo" Click="DuelUndoClicked" Margin="0,0,8,8"/>
@@ -267,14 +287,15 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Players" Style="{StaticResource H2}" Margin="0,0,0,12"/>
-              <Grid HorizontalAlignment="Left">
+              <ComboBox x:Name="DuelPlayersBox" Width="290" HorizontalAlignment="Left" SelectionChanged="DuelPlayersPicked" Margin="0,0,0,14" AutomationProperties.Name="How many players"/>
+              <Grid x:Name="DuelPlayerRows" HorizontalAlignment="Left">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="200"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <TextBlock Text="Player 1" Style="{StaticResource Label}" Margin="0,0,16,8"/>
                 <TextBox x:Name="DuelNameABox" Grid.Column="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 1"/>
                 <Button Grid.Column="2" Content="+1" Tag="0" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 1"/>
                 <Button Grid.Column="3" Content="−1" Tag="0-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 1"/>
-                <Grid Grid.Column="4" Margin="12,0,0,8" Visibility="{Binding Visibility, ElementName=DuelPickABox}">
+                <Grid Grid.Column="4" Margin="12,0,0,8">
                   <ComboBox x:Name="DuelPickABox" Width="170" SelectionChanged="DuelPlayerPicked" AutomationProperties.Name="Player 1 from the lobby"/>
                   <TextBlock Text="From the lobby" Style="{StaticResource Body}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 </Grid>
@@ -282,8 +303,24 @@
                 <TextBox x:Name="DuelNameBBox" Grid.Row="1" Grid.Column="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 2"/>
                 <Button Grid.Row="1" Grid.Column="2" Content="+1" Tag="1" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 2"/>
                 <Button Grid.Row="1" Grid.Column="3" Content="−1" Tag="1-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 2"/>
-                <Grid Grid.Row="1" Grid.Column="4" Margin="12,0,0,8" Visibility="{Binding Visibility, ElementName=DuelPickBBox}">
+                <Grid Grid.Row="1" Grid.Column="4" Margin="12,0,0,8">
                   <ComboBox x:Name="DuelPickBBox" Width="170" SelectionChanged="DuelPlayerPicked" AutomationProperties.Name="Player 2 from the lobby"/>
+                  <TextBlock Text="From the lobby" Style="{StaticResource Body}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                </Grid>
+                <TextBlock Grid.Row="2" Text="Player 3" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                <TextBox x:Name="DuelNameCBox" Grid.Row="2" Grid.Column="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 3"/>
+                <Button Grid.Row="2" Grid.Column="2" Content="+1" Tag="2" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 3"/>
+                <Button Grid.Row="2" Grid.Column="3" Content="−1" Tag="2-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 3"/>
+                <Grid Grid.Row="2" Grid.Column="4" Margin="12,0,0,8">
+                  <ComboBox x:Name="DuelPickCBox" Width="170" SelectionChanged="DuelPlayerPicked" AutomationProperties.Name="Player 3 from the lobby"/>
+                  <TextBlock Text="From the lobby" Style="{StaticResource Body}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                </Grid>
+                <TextBlock Grid.Row="3" Text="Player 4" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                <TextBox x:Name="DuelNameDBox" Grid.Row="3" Grid.Column="1" MaxLength="20" TextChanged="DuelNamed" Margin="0,0,10,8" AutomationProperties.Name="Name of player 4"/>
+                <Button Grid.Row="3" Grid.Column="2" Content="+1" Tag="3" Click="DuelPointClicked" Margin="0,0,8,8" AutomationProperties.Name="One point more for player 4"/>
+                <Button Grid.Row="3" Grid.Column="3" Content="−1" Tag="3-" Click="DuelPointClicked" Margin="0,0,0,8" AutomationProperties.Name="One point less for player 4"/>
+                <Grid Grid.Row="3" Grid.Column="4" Margin="12,0,0,8">
+                  <ComboBox x:Name="DuelPickDBox" Width="170" SelectionChanged="DuelPlayerPicked" AutomationProperties.Name="Player 4 from the lobby"/>
                   <TextBlock Text="From the lobby" Style="{StaticResource Body}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 </Grid>
               </Grid>
@@ -326,6 +363,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <CheckBox x:Name="TimersOnBox" Content="Use the timers" Click="TimersClicked" Margin="0,0,0,12"/>
+              <CheckBox x:Name="TimersSoundBox" Content="Play a short sound when a timer runs out" Click="TimersSoundClicked" Margin="0,0,0,12"/>
               <Grid x:Name="TimerRows" HorizontalAlignment="Left"/>
               <TextBlock x:Name="TimerKeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,8"/>
               <TextBlock Style="{StaticResource Body}" FontSize="13" Text="The key starts a timer, and stops it when it runs. A timer is only on the screen while it runs. While this is on, the game does not get these keys."/>
@@ -358,7 +396,7 @@
               <TextBlock Text="Shortcuts" Style="{StaticResource H2}" Margin="0,0,0,12"/>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                 <TextBlock Text="Show or hide the map" Style="{StaticResource Label}" Margin="0,0,24,8"/>
                 <Button x:Name="MapKeysButton" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the map"/>
                 <TextBlock Grid.Row="1" Text="Open the map search" Style="{StaticResource Label}" Margin="0,0,24,8"/>
@@ -367,6 +405,8 @@
                 <Button x:Name="ChatKeysButton" Grid.Row="2" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show or hide the translations"/>
                 <TextBlock Grid.Row="3" Text="Write a reply" Style="{StaticResource Label}" Margin="0,0,24,8"/>
                 <Button x:Name="ReplyKeysButton" Grid.Row="3" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: write a reply"/>
+                <TextBlock Grid.Row="4" Text="Show the map large" Style="{StaticResource Label}" Margin="0,0,24,8"/>
+                <Button x:Name="BigMapKeysButton" Grid.Row="4" Grid.Column="1" MinWidth="170" HorizontalAlignment="Left" Click="KeysClicked" LostKeyboardFocus="KeysLeft" Margin="0,0,0,8" AutomationProperties.Name="Shortcut: show the map large"/>
               </Grid>
               <TextBlock x:Name="KeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
             </StackPanel>
@@ -402,6 +442,11 @@
                   <Button DockPanel.Dock="Right" Content="Remove" Tag="{Binding}" Click="ForgetClicked"/>
                   <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="{StaticResource Ink}" TextWrapping="Wrap"><Run Text="{Binding Text, Mode=OneWay}"/><Run Text=" means "/><Run Text="{Binding Meaning, Mode=OneWay}"/></TextBlock>
                 </DockPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <WrapPanel Margin="0,14,0,0">
+                <Button x:Name="ShareWordsButton" Content="Copy all for a friend" Click="ShareWordsClicked" Margin="0,0,8,8"/>
+                <Button Content="Paste words from a friend" Click="TakeWordsClicked" Margin="0,0,0,8" ToolTip="Copy the words your friend sent you first, then press this"/>
+              </WrapPanel>
+              <TextBlock x:Name="ShareWordsNote" Style="{StaticResource Body}" FontSize="13" Text="A friend who plays in the same language does not have to teach them again: send them the words you copied."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
@@ -443,7 +488,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window" when chat translation, the 1v1 clocks and the timers are off.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window" when chat translation, the 1v1 clocks and the timers are off and you gave no key to the large map or a phrase.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">

@@ -46,11 +46,13 @@ public sealed class MapRow(MapInfo map, string? path, DateTime written) : INotif
     }
 }
 
+public sealed record SetupRow(Brush Colour, string Title, string Text);
+
 public sealed record PlayerRow(string Id, string Name, string Role, Visibility CanRemove);
 
 public partial class MainWindow : Window
 {
-    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3, DuelKey = 4, DuelSwitchKey = 5, DuelClearKey = 6, ReplyKeyId = 7, DuelUndoKey = 8, TimerKey = 20;
+    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3, DuelKey = 4, DuelSwitchKey = 5, DuelClearKey = 6, ReplyKeyId = 7, DuelUndoKey = 8, BigMapKey = 9, TimerKey = 20, PhraseKey = 40;
     private readonly PlacePad _pad = new();
     private readonly DuelBoard _board = new();
     private readonly Engine _engine;
@@ -108,6 +110,7 @@ public partial class MainWindow : Window
         _engine.DuelShown += ShowDuel;
         _engine.DuelTaken += FillDuel;
         _engine.TimersShown += ShowTimers;
+        _engine.GameSeen += _ => { if (SetupCard.IsVisible) ShowSetup(); };
         _engine.Log.Added += e => Dispatcher.BeginInvoke(() =>
         {
             NoNet.Visibility = Visibility.Collapsed;
@@ -127,6 +130,7 @@ public partial class MainWindow : Window
         _placed = true;
         UseKeys();
         _engine.Start();
+        _engine.ReturnToLobby();
     }
 
     private readonly WindowSpot? _left;                         // where it was the last time
@@ -143,7 +147,8 @@ public partial class MainWindow : Window
 
     /// <param name="Used">The keys of the 1v1 and the timers are left to the game while those are off.</param>
     /// <param name="Page">Where they can be changed.</param>
-    private sealed record KeyFor(int Id, Button Button, string Keys, Action<string> Set, bool Used = true, string Page = "Settings");
+    /// <param name="Good">Only for those that have no keys until the user picks some: a proposal, never set by itself.</param>
+    private sealed record KeyFor(int Id, Button Button, string Keys, Action<string> Set, bool Used = true, string Page = "Settings", string? Good = null);
 
     private KeyFor[] Shortcuts
     {
@@ -158,6 +163,8 @@ public partial class MainWindow : Window
                 new(DuelKey, DuelKeysButton, s.DuelKeys, k => s.DuelKeys = k, s.DuelOn, "1v1"), new(DuelSwitchKey, DuelSwitchKeysButton, s.DuelSwitchKeys, k => s.DuelSwitchKeys = k, s.DuelOn, "1v1"),
                 new(DuelClearKey, DuelClearKeysButton, s.DuelClearKeys, k => s.DuelClearKeys = k, s.DuelOn, "1v1"),
                 new(DuelUndoKey, DuelUndoKeysButton, s.DuelUndoKeys, k => s.DuelUndoKeys = k, s.DuelOn, "1v1"),
+                new(BigMapKey, BigMapKeysButton, s.BigMapKeys, k => s.BigMapKeys = k, Good: "Ctrl+Alt+B"),
+                .. _phraseKeys.Select((p, i) => new KeyFor(PhraseKey + i, p.Button, p.Phrase.Keys, k => p.Phrase.Keys = k, Page: "Home", Good: "Ctrl+Alt+1")),
                 .. s.Timers.Select((t, i) => new KeyFor(TimerKey + i, _timerRows[i].Keys, t.Keys, k => t.Keys = k, s.TimersOn, "Timers")),
             ];
         }
@@ -175,7 +182,8 @@ public partial class MainWindow : Window
         var where = new HashSet<string>();
         foreach (var k in Shortcuts)
         {
-            k.Button.Content = k.Keys;
+            k.Button.Content = k.Keys.Length > 0 ? k.Keys : "No key";
+            if (k.Keys.Length == 0) continue;
             var s = Shortcut.Parse(k.Keys);
             if (h != 0 && k.Used && (s is null || !Native.RegisterHotKey(h, k.Id, s.Modifiers | Native.ModNoRepeat, s.Code))) { taken.Add(k.Keys); where.Add(k.Page); }
         }
@@ -185,16 +193,22 @@ public partial class MainWindow : Window
         if (!_replied) ReplyNote.Text = ReplyHint;
         KeysNote.Text = taken.Count == 0 ? "" : $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Pick other keys on the {string.Join(" and ", where)} page.";
         KeysNote.Visibility = taken.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        KeysState.Text = "They work while you play. Click one to change it.";
+        KeysState.Text = "They work while you play. Click one to change it." + (_engine.Settings.BigMapKeys.Length == 0 ? $" The large map has no key until you pick one. A good one: {Shortcuts.Single(k => k.Id == BigMapKey).Good}." : "");
+        PhraseKeysState.Text = where.Contains("Home") ? KeysNote.Text : "None has a key until you pick one. Good ones: Ctrl+Alt+1, Ctrl+Alt+2 and so on. In the game the key copies the phrase in the language picked above, then you press Ctrl+V in the chat.";
         DuelKeysState.Text = where.Contains("1v1") ? KeysNote.Text : "They work while the clocks are switched on. Click one to change it.";
         TimerKeysState.Text = where.Contains("Timers") ? KeysNote.Text : "The keys work while the timers are switched on. Click one to change it.";
+        _taken = taken;
         return taken;
     }
+
+    private IReadOnlyList<string> _taken = [];
 
     private void DropKeys()
     {
         var h = new WindowInteropHelper(this).Handle;
-        if (h != 0) foreach (var k in Shortcuts) Native.UnregisterHotKey(h, k.Id);
+        if (h == 0) return;
+        foreach (var k in Shortcuts) Native.UnregisterHotKey(h, k.Id);
+        for (var i = 0; i < Phrases.Most; i++) Native.UnregisterHotKey(h, PhraseKey + i);      // also of one that was removed
     }
 
     private void KeysClicked(object sender, RoutedEventArgs e)
@@ -203,9 +217,14 @@ public partial class MainWindow : Window
         _newKeys = (Button)sender;
         _newKeys.Focus();
         _newKeys.Content = "Press the new keys…";
-        KeysState.Text = DuelKeysState.Text = TimerKeysState.Text = "Esc keeps the ones you have.";
+        var mine = Shortcuts.Single(k => k.Button == _newKeys);
+        var used = Shortcuts.Select(k => k.Keys).ToHashSet();
+        var good = Enumerable.Range(1, 9).Select(n => $"Ctrl+Alt+{n}").Prepend(mine.Good).FirstOrDefault(k => k is not null && !used.Contains(k));
+        SayKeys(mine.Good is null ? "Esc keeps the ones you have." : mine.Keys.Length > 0 ? "Esc keeps the ones you have, Backspace takes them away." : $"{(good is null ? "" : $"{good} is a good one. ")}Esc leaves it without a key.");
         DropKeys();                                             // or the old ones would do their work instead of arriving here
     }
+
+    private void SayKeys(string text) => KeysState.Text = DuelKeysState.Text = TimerKeysState.Text = PhraseKeysState.Text = text;
 
     private void KeysLeft(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) { if (_newKeys == sender) { _newKeys = null; UseKeys(); } }
 
@@ -219,8 +238,19 @@ public partial class MainWindow : Window
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
         if (key == Key.Escape) { _newKeys = null; UseKeys(); return; }
         var held = e.KeyboardDevice.Modifiers;
-        KeysState.Text = DuelKeysState.Text = TimerKeysState.Text = NewKeys(_newKeys, Shortcut.From(held.HasFlag(ModifierKeys.Control), held.HasFlag(ModifierKeys.Alt), held.HasFlag(ModifierKeys.Shift),
-            key is >= Key.D0 and <= Key.D9 ? ((char)('0' + (key - Key.D0))).ToString() : key.ToString()));
+        if (key is Key.Back or Key.Delete && held == ModifierKeys.None && Shortcuts.Single(k => k.Button == _newKeys).Good is not null) { NoKeys(_newKeys); return; }
+        SayKeys(NewKeys(_newKeys, Shortcut.From(held.HasFlag(ModifierKeys.Control), held.HasFlag(ModifierKeys.Alt), held.HasFlag(ModifierKeys.Shift),
+            key is >= Key.D0 and <= Key.D9 ? ((char)('0' + (key - Key.D0))).ToString() : key.ToString())));
+    }
+
+    /// <summary>For the ones that need none.</summary>
+    internal void NoKeys(Button button)
+    {
+        Shortcuts.Single(k => k.Button == button).Set("");
+        _newKeys = null;
+        UseKeys();
+        ListPhrases();
+        _engine.Save();
     }
 
     /// <returns>What to say about it.</returns>
@@ -237,8 +267,9 @@ public partial class MainWindow : Window
         {
             mine.Set(before);
             UseKeys();
-            return $"Another program uses {keys}. Still {before}.";
+            return $"Another program uses {keys}. {(before.Length > 0 ? $"Still {before}" : "Still no key")}.";
         }
+        ListPhrases();
         _engine.Save();
         return mine.Used ? $"{keys} works from now on." : $"{keys} works once the {(mine.Page == "1v1" ? "clocks" : "timers")} are switched on.";
     }
@@ -254,6 +285,8 @@ public partial class MainWindow : Window
         if (w == DuelSwitchKey) _engine.ChangeDuel(d => d.Switch());
         if (w == DuelClearKey) _engine.ChangeDuel(d => d.Clear());
         if (w == DuelUndoKey) _engine.ChangeDuel(d => d.Undo());
+        if (w == BigMapKey) _engine.ToggleBigMap();
+        if (w >= PhraseKey && w < PhraseKey + _phraseKeys.Count) _ = CopyPhrase(_phraseKeys[(int)w - PhraseKey].Phrase);
         if (w >= TimerKey && w < TimerKey + Timers.Count) _engine.ToggleTimer((int)w - TimerKey);
         handled = true;
         return 0;
@@ -412,10 +445,84 @@ public partial class MainWindow : Window
     private Reply? _reply;                                      // the one that is shown, and its language
     private string _replyTo = "";
 
-    private void ShowPhrases()
+    private readonly List<(Phrase Phrase, Button Button)> _phraseKeys = [];
+
+    private void ListPhrases()
     {
         PhraseList.ItemsSource = _engine.Settings.Phrases?.ToList();
-        PhrasesTitle.Visibility = _engine.Settings.Phrases is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        PhrasesTitle.Visibility = PhraseKeysBox.Visibility = _engine.Settings.Phrases is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>After one came or went.</summary>
+    private void ShowPhrases()
+    {
+        ListPhrases();
+        DropKeys();
+        _phraseKeys.Clear();
+        PhraseKeyRows.Children.Clear();
+        PhraseKeyRows.RowDefinitions.Clear();
+        if (PhraseKeyRows.ColumnDefinitions.Count == 0) for (var c = 0; c < 2; c++) PhraseKeyRows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        foreach (var phrase in _engine.Settings.Phrases ?? [])
+        {
+            var row = PhraseKeyRows.RowDefinitions.Count;
+            PhraseKeyRows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var text = new TextBlock { Text = phrase.Text, Style = (Style)FindResource("Label"), MaxWidth = 340, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 24, 8) };
+            var keys = new Button { MinWidth = 170, Margin = new Thickness(0, 0, 0, 8) };
+            keys.Click += KeysClicked;
+            keys.LostKeyboardFocus += KeysLeft;
+            System.Windows.Automation.AutomationProperties.SetName(keys, "Shortcut: " + phrase.Text);
+            Grid.SetRow(text, row);
+            Grid.SetRow(keys, row);
+            Grid.SetColumn(keys, 1);
+            PhraseKeyRows.Children.Add(text);
+            PhraseKeyRows.Children.Add(keys);
+            _phraseKeys.Add((phrase, keys));
+        }
+        UseKeys();
+    }
+
+    /// <summary>From inside the game: only copies, and says so there. What is being written on the Home page stays as it is.</summary>
+    internal async Task CopyPhrase(Phrase phrase)
+    {
+        if (_replying || ReplyLanguageBox.SelectedItem is not string to) return;
+        _replying = true;
+        try
+        {
+            if (phrase.In(to, _engine.Settings.Language) is null) _engine.SayOverGame($"Translating into {to}…");
+            var reply = await _engine.SayPhrase(phrase, to);
+            Clipboard.SetText(reply.Text);
+            Say($"Copied, in {to}: {reply.Text}");
+        }
+        catch (TranslateException x) { Say(x.Message); }
+        catch (System.Runtime.InteropServices.ExternalException) { Say("Another program holds the clipboard. Press the key again."); }
+        catch (OperationCanceledException) { }                  // Lantern closes
+        finally { _replying = false; }
+
+        void Say(string text) { _engine.SayOverGame(text); if (_replied || ReplyBox.Text.Length == 0) ReplyNote.Text = text; }
+    }
+
+    // ---------------------------------------------------------------- is everything ready?
+
+    internal void SetupClicked(object sender, RoutedEventArgs e) => OpenSetup(SetupCard.Visibility != Visibility.Visible);
+
+    private void OpenSetup(bool open)
+    {
+        SetupCard.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        SetupButton.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        if (open) ShowSetup();
+    }
+
+    private IReadOnlyList<SetupLine> _setup = [];
+
+    /// <summary>Follows by itself while it is open.</summary>
+    private void ShowSetup()
+    {
+        var lines = SetupCheck.Look(_engine.Setup(_taken));
+        if (lines.SequenceEqual(_setup)) return;
+        _setup = lines;
+        SetupList.ItemsSource = lines.Select(l => new SetupRow(l.State switch { SetupState.Good => Look.Good, SetupState.Waiting => Look.Amber, SetupState.Wrong => Look.Bad, _ => Look.Quiet }, l.Title, l.Text)).ToList();
+        SetupNote.Text = lines.All(l => l.State is SetupState.Good or SetupState.NotNeeded) ? "Everything is ready."
+            : lines.Any(l => l.State == SetupState.Wrong) ? "Red needs you, yellow waits for the game. This list follows by itself." : "Yellow waits for the game. This list follows by itself.";
     }
 
     private void KeepPhraseClicked(object sender, RoutedEventArgs e)
@@ -493,6 +600,8 @@ public partial class MainWindow : Window
         FillModels(null);
         DuelOnBox.IsChecked = s.DuelOn;
         DuelFirstToBox.ItemsSource = Enumerable.Range(0, Duel.MostWins + 1).Select(n => n switch { 0 => "Play on without end", 1 => "A single round", _ => $"First to {n}" }).ToList();
+        DuelPlayersBox.ItemsSource = new[] { "2 players", "3 players, the winner stays", "4 players, the winner stays" };
+        _engine.Duel.SetPlayers(s.DuelPlayers);
         _engine.Duel.FirstTo = s.DuelFirstTo;
         FillDuel();
         FillTimers();
@@ -854,6 +963,7 @@ public partial class MainWindow : Window
         if (s.SeenVersion != Current.ToString())
         {
             if (_engine.HadSettings) ShowPage(8);               // updated: here is what changed
+            else OpenSetup(true);                               // new here: what is still missing
             s.SeenVersion = Current.ToString();
             _engine.Save();
         }
@@ -950,7 +1060,11 @@ public partial class MainWindow : Window
     private void ShowDuel()
     {
         var (s, d) = (_engine.Settings, _engine.Duel);
-        _board.Show(d, s.DuelNameA, s.DuelNameB);
+        _board.Show(d, s.DuelNames);
+        DuelLine.Visibility = d.Players > 2 ? Visibility.Visible : Visibility.Collapsed;
+        if (d.Players > 2)
+            DuelLine.Text = (d.Change is { } change ? $"Next: {Who(change.In)} comes in for {Who(change.Out)}." : $"Waiting: {string.Join(", then ", d.Waiting.Select(Who))}.") +
+                "   Wins: " + string.Join(", ", Enumerable.Range(0, d.Players).Select(p => $"{Who(p)} {d.ScoreOf(p)}"));
         DuelButtons.IsEnabled = s.DuelOn;
         DuelStartButton.Content = d.Running ? "Stop" : d.Winner is not null ? "New match" : d.Finished ? "Next round" : "Start";
         DuelUndoButton.IsEnabled = d.CanUndo;
@@ -959,8 +1073,10 @@ public partial class MainWindow : Window
         _roundsShown = d.Rounds.Count;
         DuelCopyButton.IsEnabled = d.Score(0) + d.Score(1) + d.Rounds.Count > 0;
         DuelRounds.Text = d.Rounds.Count == 0 ? "No round is over yet."
-            : string.Join("\n", d.Rounds.Select((r, i) => $"{i + 1,2}.  {Duel.Text(r.A),8}  {Duel.Text(r.B),8}   {(r.Winner is { } w ? Duel.Name(w == 0 ? s.DuelNameA : s.DuelNameB, w) : "nobody")}"));
+            : string.Join("\n", d.Rounds.Select((r, i) => $"{i + 1,2}.  {(d.Players > 2 ? $"{Who(r.PlayerA)} {Duel.Text(r.A)} - {Duel.Text(r.B)} {Who(r.PlayerB)}" : $"{Duel.Text(r.A),8}  {Duel.Text(r.B),8}")}   {(r.Winner is { } w ? Who(w == 0 ? r.PlayerA : r.PlayerB) : "nobody")}"));
         DuelSizeText.Text = $"Size: {s.DuelSize}% of the screen";
+
+        string Who(int player) => Duel.Name(s.DuelNames[player], player);
     }
 
     internal void DuelClicked(object sender, RoutedEventArgs e)
@@ -987,10 +1103,32 @@ public partial class MainWindow : Window
     {
         var (s, before) = (_engine.Settings, _loading);
         _loading = true;                                        // this is not somebody typing
-        if (DuelNameABox.Text != s.DuelNameA) DuelNameABox.Text = s.DuelNameA;
-        if (DuelNameBBox.Text != s.DuelNameB) DuelNameBBox.Text = s.DuelNameB;
+        for (var i = 0; i < DuelNameBoxes.Length; i++) if (DuelNameBoxes[i].Text != s.DuelNames[i]) DuelNameBoxes[i].Text = s.DuelNames[i];
         DuelFirstToBox.SelectedIndex = s.DuelFirstTo;
+        DuelPlayersBox.SelectedIndex = s.DuelPlayers - 2;
         _loading = before;
+        ShowDuelRows();
+    }
+
+    private TextBox[] DuelNameBoxes => [DuelNameABox, DuelNameBBox, DuelNameCBox, DuelNameDBox];
+    private ComboBox[] DuelPickBoxes => [DuelPickABox, DuelPickBBox, DuelPickCBox, DuelPickDBox];
+
+    private void ShowDuelRows()
+    {
+        foreach (UIElement e in DuelPlayerRows.Children)
+            e.Visibility = Grid.GetRow(e) < _engine.Settings.DuelPlayers && (Grid.GetColumn(e) < 4 || _engine.Lobby is not null) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void DuelPlayersPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || DuelPlayersBox.SelectedIndex < 0) return;
+        _engine.Settings.DuelPlayers = DuelPlayersBox.SelectedIndex + 2;
+        _engine.Duel.SetPlayers(_engine.Settings.DuelPlayers);
+        ShowDuelRows();
+        _engine.Save();
+        _engine.RefreshDuel(preview: false);
+        _roundsShown = -1;
+        _engine.ChangeDuel(_ => { });
     }
 
     private void DuelFirstToPicked(object sender, SelectionChangedEventArgs e)
@@ -1004,7 +1142,7 @@ public partial class MainWindow : Window
     private void DuelCopyClicked(object sender, RoutedEventArgs e)
     {
         var s = _engine.Settings;
-        try { Clipboard.SetText(_engine.Duel.Result(s.DuelNameA, s.DuelNameB)); DuelCopyButton.Content = "Copied"; }
+        try { Clipboard.SetText(_engine.Duel.Result(s.DuelNames)); DuelCopyButton.Content = "Copied"; }
         catch (System.Runtime.InteropServices.ExternalException) { DuelCopyButton.Content = "Try again"; }      // another program holds the clipboard
         _ = Task.Delay(2000).ContinueWith(_ => Dispatcher.BeginInvoke(() => DuelCopyButton.Content = "Copy result"), TaskScheduler.Default);
     }
@@ -1028,16 +1166,16 @@ public partial class MainWindow : Window
             : _engine.DuelShared ? ("Shared. Every key and button works for all who take part. Whoever starts a clock measures it, so the same player should stop it.", "Stop sharing")
             : there is not null ? ($"{by} shares a 1v1 in your lobby. Joining switches the clocks on and shows theirs instead of yours.", "Join the 1v1")
             : ("Shows your names, times and score to everybody in the lobby who joins, and they can use their keys, too.", "Share with the lobby");
-        DuelPickABox.Visibility = DuelPickBBox.Visibility = lobby is null ? Visibility.Collapsed : Visibility.Visible;
+        ShowDuelRows();
         var names = lobby?.Players.Select(p => p.Name).Distinct().ToList() ?? [];
-        if (DuelPickABox.ItemsSource is not List<string> old || !old.SequenceEqual(names)) DuelPickABox.ItemsSource = DuelPickBBox.ItemsSource = names;
+        if (DuelPickABox.ItemsSource is not List<string> old || !old.SequenceEqual(names)) foreach (var box in DuelPickBoxes) box.ItemsSource = names;
     }
 
     private void DuelPlayerPicked(object sender, SelectionChangedEventArgs e)
     {
         var box = (ComboBox)sender;
         if (box.SelectedItem is not string name) return;
-        (box == DuelPickABox ? DuelNameABox : DuelNameBBox).Text = name;
+        DuelNameBoxes[Array.IndexOf(DuelPickBoxes, box)].Text = name;
         box.SelectedIndex = -1;                                 // it is a list to pick from, the name itself stands beside it
     }
 
@@ -1050,8 +1188,7 @@ public partial class MainWindow : Window
     private void DuelNamed(object sender, TextChangedEventArgs e)
     {
         if (_loading) return;
-        _engine.Settings.DuelNameA = Lobby.CleanName(DuelNameABox.Text);
-        _engine.Settings.DuelNameB = Lobby.CleanName(DuelNameBBox.Text);
+        _engine.NameDuel([.. DuelNameBoxes.Select(b => Lobby.CleanName(b.Text))]);
         _engine.RefreshDuel(preview: true);
         _engine.DuelNamed();
         _engine.SaveSoon();
@@ -1116,6 +1253,7 @@ public partial class MainWindow : Window
     {
         var s = _engine.Settings;
         TimersOnBox.IsChecked = s.TimersOn;
+        TimersSoundBox.IsChecked = s.TimersSound;
         for (var i = 0; i < Timers.Count; i++) (_timerRows[i].Name.Text, _timerRows[i].Seconds.Text) = (s.Timers[i].Name, s.Timers[i].Seconds.ToString());
         Pick(TimersPlaceBox, s.TimersRight ? "right" : "left");
         TimersSizeSlider.Value = s.TimersSize;
@@ -1141,6 +1279,14 @@ public partial class MainWindow : Window
         _engine.Save();
         UseKeys();                                              // takes them, or gives them back to the game
         _engine.RefreshTimers(preview: true);
+    }
+
+    private void TimersSoundClicked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _engine.Settings.TimersSound = TimersSoundBox.IsChecked == true;
+        _engine.Save();
+        if (_engine.Settings.TimersSound) _engine.Ring();       // so it is known what to listen for
     }
 
     private void TimerTyped(object sender, TextChangedEventArgs e)
@@ -1211,7 +1357,7 @@ public partial class MainWindow : Window
             {
                 LobbyStatus.Full => $"That lobby is full. It has room for {Lobby.MaxPlayers}.",
                 LobbyStatus.Removed => "The host removed you from the lobby.",
-                _ => "The host closed the lobby.",
+                _ => "The host ended the lobby.",
             }, Look.Amber);
             _engine.LeaveLobby();                               // comes back here without a lobby
             return;
@@ -1225,14 +1371,15 @@ public partial class MainWindow : Window
         {
             { Online: false } => (Light.Waiting, "Connecting…"),
             { Trouble: true } => (Light.Trouble, "The relay does not take messages right now. Trying again by itself."),
+            { WithoutHost: true } => (Light.On, "The host is away. You still share maps and the 1v1 with the others who are here."),
             { Status: LobbyStatus.WaitingForHost } => (Light.Waiting, "The host does not answer. Is their Lantern open, and is the code right?"),
-            { Status: LobbyStatus.In } => (Light.On, players.Count == 1 ? "Your lobby is open. Send the invite to your friends." : $"{players.Count} of {Lobby.MaxPlayers} players"),
+            { Status: LobbyStatus.In } => (Light.On, players.Count == 1 ? "Your lobby is open. Send the invite to your friends." : $"{players.Count} of {Lobby.MaxPlayers} players{(players.Count(p => p.Away) is > 0 and var away ? $", {away} away" : "")}"),
             _ => (Light.Waiting, "Asking the host…"),
         };
         Status(LobbyDot, LobbyState, light, text);
-        PlayerList.ItemsSource = players.Select(p => new PlayerRow(p.Id, p.Name, (p.IsMe ? "   you" : "") + (p.IsHost ? "   host" : ""),
+        PlayerList.ItemsSource = players.Select(p => new PlayerRow(p.Id, p.Name, (p.IsMe ? "   you" : "") + (p.IsHost ? "   host" : "") + (p.Away ? "   away" : ""),
             lobby.IsHost && !p.IsMe ? Visibility.Visible : Visibility.Collapsed)).ToList();
-        LeaveButton.Content = lobby.IsHost ? "Close lobby" : "Leave";
+        LeaveButton.Content = lobby.IsHost ? "End the lobby for everyone" : "Leave the lobby";
     }
 
     private void CopyInviteClicked(object sender, RoutedEventArgs e)
@@ -1389,6 +1536,27 @@ public partial class MainWindow : Window
     {
         _engine.Settings.GameWords.Remove((TaughtWord)((Button)sender).Tag);
         WordsTaught();
+    }
+
+    internal void ShareWordsClicked(object sender, RoutedEventArgs e)
+    {
+        var words = _engine.Settings.GameWords;
+        if (words.Count == 0) { ShareWordsNote.Text = "There are no words yet."; return; }
+        try { Clipboard.SetText(GameWords.Share(words, _engine.Settings.GameLanguage)); ShareWordsNote.Text = $"Copied {(words.Count == 1 ? "1 word" : $"{words.Count} words")}. Paste the text into a message to your friend."; }
+        catch (System.Runtime.InteropServices.ExternalException) { ShareWordsNote.Text = "Another program holds the clipboard. Try again."; }
+    }
+
+    /// <summary>The only place where the clipboard is read, and only on this click.</summary>
+    internal void TakeWordsClicked(object sender, RoutedEventArgs e)
+    {
+        string text;
+        try { text = Clipboard.GetText(); }
+        catch (System.Runtime.InteropServices.ExternalException) { ShareWordsNote.Text = "Another program holds the clipboard. Try again."; return; }
+        if (GameWords.Take(_engine.Settings.GameWords, text) is not { } took) { ShareWordsNote.Text = "Those are not words from Lantern. Copy the whole message your friend sent you, then press this again."; return; }
+        // the same language, when this PC can read it and nothing else was picked
+        if (_engine.Settings.GameLanguage.Length == 0 && GameLanguageBox.Items.Cast<Choice>().FirstOrDefault(l => l.Tag.Length > 0 && l.Tag.Equals(took.Language, StringComparison.OrdinalIgnoreCase)) is { } language) GameLanguageBox.SelectedItem = language;
+        WordsTaught();
+        ShareWordsNote.Text = $"{(took.New == 1 ? "1 new word" : $"{took.New} new words")}{(took.Known > 0 ? $", {took.Known} known already" : "")}.";
     }
 
     private void WordsTaught()

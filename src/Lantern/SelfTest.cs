@@ -309,7 +309,7 @@ internal static class SelfTest
             await Until(() => friend.Duel!.Value.State.Score.Sum() == 0, 10, "not cleared");
             theirs.Take(friend.Duel!.Value.State);
             theirs.StartOrStop();
-            friend.Share(theirs.State("Ana", "Ben"));
+            friend.Share(theirs.State(["Ana", "Ben"]));
             await Until(() => engine.Duel.Running, 5, "their key does nothing here");
             await Task.Delay(2500);
             Need(main.DuelNameABox.Text == "Ana" && (string)main.DuelStartButton.Content == "Stop", "not shown on the page");
@@ -327,6 +327,111 @@ internal static class SelfTest
             Need(!Application.Current.Windows.OfType<DuelWindow>().Any(), "its window stays");
             main.ShowPage(0);
             return "keys work both ways";
+        });
+
+        await Check("three players, the winner stays", async () =>
+        {
+            var engine = main.Engine;
+            var (room, invite) = (new List<Wire>(), Invite.Create());
+            engine.EnterLobby(invite, host: true, new Wire(room));
+            using var friend = new Lobby(invite, "Ben", host: false, new Wire(room));
+            friend.Start();
+            await Until(() => engine.Lobby!.Players.Count == 2, 5, "the friend is not in the lobby");
+            main.ShowPage(4);
+            main.DuelPlayersBox.SelectedIndex = 1;
+            Need(engine.Duel.Players == 3 && main.DuelNameCBox.IsVisible && !main.DuelNameDBox.IsVisible, "no third player");
+            (main.DuelNameABox.Text, main.DuelNameBBox.Text, main.DuelNameCBox.Text) = ("Ana", "Ben", "Cy");
+            main.DuelShareClicked(main, new RoutedEventArgs());
+            engine.ChangeDuel(d => d.Reset());
+            foreach (var pause in new[] { 100, 400 })
+            {
+                engine.ChangeDuel(d => d.StartOrStop());
+                await Task.Delay(pause);
+                engine.ChangeDuel(d => d.StartOrStop());
+            }
+            Need(engine.Duel.Change == (2, 0) && main.DuelLine.Text.Contains("Cy comes in for Ana", StringComparison.Ordinal), "line: " + main.DuelLine.Text);
+            await Until(() => friend.Duel?.State.Rounds.Length == 2, 20, "the round did not arrive");
+            Need(friend.Duel!.Value.State is { Names: ["Ana", "Ben", "Cy"], Order: [0, 1, 2], Wins: [0, 1, 0] }, "arrived as " + friend.Duel);
+            await Task.Delay(300);
+            Save((FrameworkElement)main.DuelPage.Content, Path.Combine(folder, "1v1-three.png"));
+            engine.ChangeDuel(d => d.StartOrStop());
+            Need(engine.Duel.On(0) == 2 && engine.Duel.On(1) == 1, "the wrong one left");
+            engine.LeaveLobby();
+            main.DuelPlayersBox.SelectedIndex = 0;
+            Need(engine.Duel.Players == 2 && engine.Settings.DuelPlayers == 2 && !main.DuelNameCBox.IsVisible, "still three");
+            main.DuelOnBox.IsChecked = false;
+            main.DuelClicked(main, new RoutedEventArgs());
+            main.ShowPage(0);
+            return "took turns, also for the friend";
+        });
+
+        await Check("still in the lobby after closing", async () =>
+        {
+            var engine = main.Engine;
+            var (room, invite) = (new List<Wire>(), Invite.Create());
+            engine.EnterLobby(invite, host: true, new Wire(room));
+            using var friend = new Lobby(invite, "Ben", host: false, new Wire(room));
+            friend.Start();
+            await Until(() => friend.Status == LobbyStatus.In && engine.Settings.Seat is { Players.Length: 2 }, 5, "not written down");
+            Need(engine.Settings.Seat!.Code != invite.Code && Vault.Open(engine.Settings.Seat.Code) == invite.Code, "the code is not encrypted");
+            engine.PauseLobby();
+            await Until(() => friend.WithoutHost, 5, "the friend does not see that the host is away");
+            engine.Save();
+            Need(Settings.Load(Path.Combine(data, "settings.json")).Seat is { Host: true }, "not in the file");
+            engine.ReturnToLobby(new Wire(room));
+            await Until(() => !friend.WithoutHost && engine.Lobby!.Players is [_, { Name: "Ben", Away: false }], 20, "not back together");
+            main.ShowPage(2);
+            await Task.Delay(300);
+            Save(main.Root, Path.Combine(folder, "lobby-in.png"));
+            main.ShowPage(0);
+            engine.LeaveLobby();
+            await Until(() => friend.Status == LobbyStatus.Closed, 5, "not ended");
+            Need(engine.Settings.Seat is null, "would come back to a lobby that is over");
+            return "away, and back in the same place";
+        });
+
+        await Check("large map", async () =>
+        {
+            var engine = main.Engine;
+            engine.ToggleBigMap();
+            var game = GameWindow.From(GameWindow.Stand)!.Bounds;
+            var overlay = Overlay();
+            Need(engine.IsBig && overlay is { IsVisible: true }, "not shown");
+            await Task.Delay(400);
+            var at = Spots.Of(overlay!)!.Rect;
+            Need(at.Height > game.Height * 0.7 && Math.Abs(at.X + at.Width / 2 - (game.X + game.Width / 2)) < 12, $"not large in the middle: {at} in {game}");
+            File.WriteAllBytes(Path.Combine(folder, "map-large.png"), Shot.Take(game)!.ToPng());
+            engine.ToggleBigMap();
+            Need(!engine.IsBig && engine.CurrentMap is null, "was hidden before, and is not again");
+            var none = Settings.UsualMapKeys;
+            Need(main.BigMapKeysButton.Content is "No key", "has a key that nobody chose");
+            Need(main.NewKeys(main.BigMapKeysButton, Shortcut.Parse(none)).Contains("something else", StringComparison.Ordinal), "the same keys twice");
+            main.NewKeys(main.BigMapKeysButton, Shortcut.Parse("Ctrl+Alt+B"));
+            Need(engine.Settings.BigMapKeys == "Ctrl+Alt+B", "not taken: " + main.KeysNote.Text);
+            main.NoKeys(main.BigMapKeysButton);
+            Need(engine.Settings.BigMapKeys.Length == 0 && main.BigMapKeysButton.Content is "No key", "the key stays");
+            return "large, and back";
+        });
+
+        await Check("setup check and shared words", async () =>
+        {
+            main.ShowPage(0);
+            main.SetupClicked(main, new RoutedEventArgs());
+            var rows = main.SetupList.Items.Cast<SetupRow>().ToList();
+            Need(rows.Count == 7 && rows[0].Text == "Found." && rows[1].Text.Contains("can see", StringComparison.Ordinal) && rows[4].Text.StartsWith("Read ", StringComparison.Ordinal), string.Join(" | ", rows.Select(r => r.Text)));
+            await Task.Delay(300);
+            Save(main.Root, Path.Combine(folder, "setup.png"));
+            main.SetupClicked(main, new RoutedEventArgs());
+            var words = main.Engine.Settings.GameWords;
+            words.Add(new TaughtWord("KOHLETURM", "coal-tower"));
+            main.ShareWordsClicked(main, new RoutedEventArgs());
+            words.Clear();
+            main.TakeWordsClicked(main, new RoutedEventArgs());
+            Need(words is [{ Means: "coal-tower" }], main.ShareWordsNote.Text);
+            words.Clear();
+            main.Engine.WordsChanged();
+            main.Engine.Ring();                                 // without a sound device nothing may happen
+            return "all lines there, words copied and taken";
         });
 
         await Check("timers", async () =>
@@ -359,6 +464,23 @@ internal static class SelfTest
             main.ReplyLanguageBox.SelectedItem = "Polish";
             await main.SayPhrase(phrase);
             Need(Clipboard.GetText() == "dobra gra" && main.ReplyBox.Text == phrase.Text, "phrase: " + main.ReplyNote.Text);
+            Need(main.PhraseKeyRows.Children.OfType<Button>().All(b => b.Content is "No key"), "a phrase has a key that nobody chose");
+            main.PhraseKeysBox.IsExpanded = true;
+            main.NewKeys(main.PhraseKeyRows.Children.OfType<Button>().First(), Shortcut.Parse("Ctrl+Alt+1"));
+            Need(phrase.Keys == "Ctrl+Alt+1", "not taken");
+            await Task.Delay(200);
+            Save((FrameworkElement)main.HomePage.Content, Path.Combine(folder, "home-phrases.png"));
+            main.ReplyBox.Text = "something half written";
+            Clipboard.SetText("-");
+            await main.CopyPhrase(phrase);
+            await Task.Delay(200);
+            Need(Clipboard.GetText() == "dobra gra" && main.ReplyBox.Text == "something half written", "by its key: " + main.ReplyNote.Text);
+            Need(Application.Current.Windows.OfType<NoteOverlay>().Any(w => w.IsVisible), "does not say so over the game");
+            File.WriteAllBytes(Path.Combine(folder, "phrase-overlay.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            await Until(() => !Application.Current.Windows.OfType<NoteOverlay>().Any(w => w.IsVisible), 6, "the note stays");
+            main.NoKeys(main.PhraseKeyRows.Children.OfType<Button>().First());
+            main.PhraseKeysBox.IsExpanded = false;
+            main.ReplyBox.Clear();
             s.GeminiKey = Vault.Lock("a-very-secret-key");
             main.ReportClicked(main, new RoutedEventArgs());
             s.GeminiKey = "";

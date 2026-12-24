@@ -37,10 +37,10 @@ public class LobbyTests
         public readonly List<string> Shown = [];
     }
 
-    private Friend Enter(Room room, Invite invite, string name, bool host = false, bool slow = false)
+    private Friend Enter(Room room, Invite invite, string name, bool host = false, bool slow = false, LobbySeat? back = null)
     {
         var wire = new Wire(room) { Slow = slow };
-        var f = new Friend { Lobby = new Lobby(invite, name, host, wire, () => _now), Wire = wire };
+        var f = new Friend { Lobby = new Lobby(invite, name, host, wire, () => _now, back), Wire = wire };
         f.Lobby.MapPicked += (m, by) => f.Shown.Add($"{m.Id} by {by}");
         f.Lobby.Start();
         return f;
@@ -115,8 +115,10 @@ public class LobbyTests
         Assert.Equal("A,C,D", Names(host));
 
         c.Wire.Dispose();                                                    // crashed: no goodbye
-        Pass(26 * 60, host, d);
-        Assert.Equal("A,D", Names(host));                                    // and D, who only sat there, is still in
+        Pass(71 * 60, host, d);
+        Assert.Equal("A,C,D", Names(host));                                  // the place stays C's
+        Assert.Equal("C", string.Join(",", host.Lobby.Players.Where(p => p.Away).Select(p => p.Name)));      // and D, who only sat there, is still in
+        Assert.Equal("C", string.Join(",", d.Lobby.Players.Where(p => p.Away).Select(p => p.Name)));
 
         _ = host.Lobby.LeaveAsync();
         Assert.Equal(LobbyStatus.Closed, d.Lobby.Status);
@@ -471,5 +473,216 @@ public class LobbyTests
         host.Lobby.Share(new() { Running = true, Elapsed = 5_998_999, Times = [5_998_999, 0], Done = [false, true], Score = [99, 99], Rounds = [.. Enumerable.Repeat(5_998_999L, 60)], NameA = new string('W', 20), NameB = new string('ж', 20) });
         Assert.Equal(60, ben.Lobby.Duel!.Value.State.Rounds.Length);
         Assert.InRange(room.Sent[^1].Length, 1, 4000);
+    }
+
+    [Fact]
+    public void The_longest_of_four_players_still_fits_into_one_message()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        var wide = new string('漢', 20);
+        host.Lobby.Share(new() { Running = true, Elapsed = 5_998_999, Times = [5_998_999, 0], Done = [false, true], Score = [99, 99], Rounds = [.. Enumerable.Repeat(5_998_999L, 60)], NameA = wide, NameB = wide,
+            Names = [wide, wide, wide, wide], Order = [3, 2, 1, 0], Wins = [99, 99, 99, 99], Who = [.. Enumerable.Repeat(3, 60)] });
+        Assert.Equal(4, ben.Lobby.Duel!.Value.State.Order!.Length);
+        Assert.InRange(room.Sent[^1].Length, 1, 4000);
+    }
+
+    // ---------------------------------------------------------------- everybody stays until they leave
+
+    private static string There(Friend f) => string.Join(",", f.Lobby.Players.Select(p => p.Name + (p.Away ? "?" : "")));
+
+    /// <summary>As the settings file keeps it.</summary>
+    private static LobbySeat Close(Friend f)
+    {
+        var seat = System.Text.Json.JsonSerializer.Deserialize<LobbySeat>(System.Text.Json.JsonSerializer.Serialize(f.Lobby.Seat))!;
+        Assert.True(seat.IsSound);
+        _ = f.Lobby.PauseAsync();
+        return seat;
+    }
+
+    [Fact]
+    public void Closing_Lantern_is_not_leaving()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben"), cy = Enter(room, invite, "Cy");
+        Pass(20, host, ben, cy);
+        var bens = Close(ben);
+        Pass(5, host, cy);
+        Assert.All([host, cy], f => Assert.Equal("Ana,Ben?,Cy", There(f)));
+        _now = _now.AddHours(20);
+        ben = Enter(room, invite, "Ben", back: bens);
+        Pass(10, host, ben, cy);
+        Assert.All([host, ben, cy], f => Assert.Equal("Ana,Ben,Cy", There(f)));
+
+        var anas = Close(host);                                              // the host closes Lantern and comes back, too
+        Pass(5, ben, cy);
+        Assert.All([ben, cy], f => Assert.Equal((true, "Ana?,Ben,Cy"), (f.Lobby.WithoutHost, There(f))));
+        _now = _now.AddHours(9);
+        host = Enter(room, invite, "Ana", host: true, back: anas);
+        Assert.Equal(anas.Me, host.Lobby.Players[0].Id);
+        Pass(20, host, ben, cy);
+        Assert.All([host, ben, cy], f => Assert.Equal((LobbyStatus.In, "Ana,Ben,Cy"), (f.Lobby.Status, There(f))));
+        ben.Lobby.Pick(Map("coal-tower"), byHand: false);
+        Pass(5, host, ben, cy);
+        Assert.All([host, cy], f => Assert.Equal(["coal-tower by Ben"], f.Shown));
+
+        _ = cy.Lobby.LeaveAsync();                                           // this is leaving
+        Pass(5, host, ben);
+        Assert.All([host, ben], f => Assert.Equal("Ana,Ben", There(f)));
+    }
+
+    [Fact]
+    public void All_closed_and_back_in_any_order()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben"), cy = Enter(room, invite, "Cy");
+        Pass(20, host, ben, cy);
+        LobbySeat anas = Close(host), bens = Close(ben), cys = Close(cy);
+        Assert.Empty(room.Wires);
+        _now = _now.AddDays(3);
+        cy = Enter(room, invite, "Cy", back: cys);
+        Pass(600, cy);
+        ben = Enter(room, invite, "Ben", back: bens);
+        Pass(20, ben, cy);
+        Assert.Equal("Ana?,Ben,Cy", There(cy));
+        host = Enter(room, invite, "Ana", host: true, back: anas);
+        Pass(20, host, ben, cy);
+        Assert.All([host, ben, cy], f => Assert.Equal((LobbyStatus.In, "Ana,Ben,Cy"), (f.Lobby.Status, There(f))));
+    }
+
+    [Fact]
+    public void Without_the_host_the_others_go_on()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben"), cy = Enter(room, invite, "Cy");
+        Pass(20, host, ben, cy);
+        var anas = Close(host);
+        ben.Lobby.Pick(Map("coal-tower"), byHand: false);
+        cy.Lobby.Pick(Map("coal-tower"), byHand: false);
+        Pass(10, ben, cy);
+        Assert.Equal(["coal-tower by Ben"], cy.Shown);
+        Assert.Empty(ben.Shown);
+        ben.Lobby.MatchOver();
+        cy.Lobby.MatchOver();
+        cy.Lobby.Pick(Map("dead-sands"), byHand: false);
+        Pass(5, ben, cy);
+        Assert.Equal(["dead-sands by Cy"], ben.Shown);
+        ben.Lobby.Share(Clock(score: 2));
+        Pass(5, ben, cy);
+        Assert.Equal((2, "Ben"), (cy.Lobby.Duel!.Value.State.Score[0], cy.Lobby.Duel.Value.By));
+        foreach (var kind in new[] { "pick", "duel" }) room.Say(invite.Seal($$"""{"t":"{{kind}}","f":"0123456789abcdef","m":"the-game"}"""));
+        Assert.Single(ben.Shown);
+
+        host = Enter(room, invite, "Ana", host: true, back: anas);
+        Pass(30, host, ben, cy);
+        Assert.Equal(2, host.Lobby.Duel!.Value.State.Score[0]);              // the others tell what happened meanwhile
+        host.Lobby.Pick(Map("the-game"), byHand: false);
+        Pass(5, host, ben, cy);
+        Assert.All([ben, cy], f => Assert.Equal("the-game by Ana", f.Shown[^1]));
+    }
+
+    [Fact]
+    public void Clocks_that_differ_between_two_PCs_do_no_harm()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        var bens = Close(ben);
+        var wire = new Wire(room);
+        var ahead = new Lobby(invite, "Ben", false, wire, () => _now.AddMinutes(40), bens);
+        ahead.Start();
+        Pass(10, host);
+        ahead.Tick();
+        Assert.Equal(LobbyStatus.In, ahead.Status);
+    }
+
+    [Fact]
+    public void A_place_can_be_given_to_somebody_else()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "A", host: true), b = Enter(room, invite, "B"), c = Enter(room, invite, "C"), d = Enter(room, invite, "D");
+        Pass(20, host, b, c, d);
+        var bs = Close(b);
+        var again = Enter(room, invite, "B");                                // the same friend on a new PC, with the code
+        Pass(20, host, again, c, d);
+        Assert.Equal("A,C,D,B", There(host));
+        var cs = Close(c);
+        var e = Enter(room, invite, "E");
+        Pass(20, host, again, d, e);
+        Assert.Equal(LobbyStatus.Full, e.Lobby.Status);                      // C was here a moment ago
+        Pass(25 * 60 * 60, host, again, d);
+        e = Enter(room, invite, "E");
+        Pass(20, host, again, d, e);
+        Assert.Equal((LobbyStatus.In, "A,D,B,E"), (e.Lobby.Status, There(host)));
+        host.Lobby.Remove(host.Lobby.Players.Single(p => p.Name == "E").Id);
+        Pass(5, host, again, d, e);
+        Assert.Null(e.Lobby.Seat);                                           // nothing to come back to
+        c = Enter(room, invite, "C", back: cs);
+        Pass(20, host, again, c, d);
+        Assert.Equal("A,D,B,C", There(host));
+    }
+
+    [Fact]
+    public void Removed_or_ended_while_Lantern_was_closed()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "A", host: true), b = Enter(room, invite, "B");
+        Pass(20, host, b);
+        var bs = Close(b);
+        host.Lobby.Remove(host.Lobby.Players.Single(p => p.Name == "B").Id);
+        var hosts = Close(host);
+        host = Enter(room, invite, "A", host: true, back: hosts);            // still knows who is not wanted
+        b = Enter(room, invite, "B", back: bs);
+        Pass(20, host, b);
+        Assert.Equal(LobbyStatus.Removed, b.Lobby.Status);
+        _ = host.Lobby.LeaveAsync();
+        Assert.Null(host.Lobby.Status == LobbyStatus.In ? null : host.Lobby.Seat);
+    }
+
+    [Fact]
+    public void A_1v1_from_long_ago_is_over()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        host.Lobby.Share(Clock(score: 5));
+        Pass(5, host, ben);
+        _now = _now.AddHours(7);
+        Pass(5, host, ben);
+        Assert.Null(ben.Lobby.Duel);
+        ben.Lobby.Share(Clock(score: 1));
+        Pass(5, host, ben);
+        Assert.Equal(1, host.Lobby.Duel!.Value.State.Score[0]);
+    }
+
+    [Fact]
+    public void Days_in_a_lobby_stay_below_the_relays_limit()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "A", host: true), b = Enter(room, invite, "B"), c = Enter(room, invite, "C"), d = Enter(room, invite, "D");
+        Pass(20, host, b, c, d);
+        var from = new Dictionary<string, int>();
+        room.Sent.Clear();
+        Pass(24 * 60 * 60, host, b, c, d);
+        foreach (var text in room.Sent)
+        {
+            using var note = System.Text.Json.JsonDocument.Parse(invite.Open(text)!);
+            var id = note.RootElement.GetProperty("f").GetString()!;
+            from[id] = from.GetValueOrDefault(id) + 1;
+        }
+        Assert.All(from.Values, n => Assert.InRange(n, 1, 200));             // 250 a day are allowed for each address
+        Assert.All([host, b, c, d], f => Assert.Equal("A,B,C,D", There(f)));
+    }
+
+    [Fact]
+    public void A_seat_changed_by_hand_is_not_used()
+    {
+        var good = new LobbySeat { Code = "x", Me = "0123456789abcdef", Host = true, Players = [["0123456789abcdef", "A"]] };
+        Assert.True(good.IsSound);
+        foreach (var bad in new[] { good with { Code = "" }, good with { Me = "x" }, good with { Host = false }, good with { Players = [] }, good with { Players = null! }, good with { Players = [null!] }, good with { Players = [["0123456789abcdef"]] },
+                     good with { Refused = null! }, good with { Refused = ["x"] }, good with { Me = "fedcba9876543210" } })
+            Assert.False(bad.IsSound);
+        Assert.Null(new Settings { Seat = good with { Me = "" } }.Checked().Seat);
     }
 }

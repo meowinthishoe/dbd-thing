@@ -170,12 +170,13 @@ internal sealed class DuelBoard : Viewbox
         TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0, 6, 0),
     };
 
-    public void Show(Duel duel, string nameA, string nameB)
+    /// <param name="names">Of all players; the board shows the two who play.</param>
+    public void Show(Duel duel, IReadOnlyList<string> names)
     {
         for (var p = 0; p < 2; p++)
         {
-            var name = p == 0 ? nameA : nameB;
-            _names[p].Text = duel.Winner == p ? Duel.Name(name, p) + " wins" : Duel.Name(name, p);
+            var name = Duel.Name(names[duel.On(p)], duel.On(p));
+            _names[p].Text = duel.Winner == p ? name + " wins" : name;
             _names[p].Foreground = duel.Winner == p ? Look.Good : !duel.Finished && duel.Turn == p ? Look.Amber : Brushes.LightGray;       // whose run it is
             _times[p].Text = Duel.Text(duel.Time(p));
             _times[p].Foreground = duel.Ahead(p) ? Look.Good : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
@@ -269,6 +270,29 @@ internal sealed class TimersOverlay : OverlayWindow
     }
 
     public static string TimerName(TimerSetup t, int i) => t.Name.Length > 0 ? t.Name : $"Timer {i + 1}";
+}
+
+/// <summary>Says for a moment what a key did, for keys whose work cannot be seen: a phrase that was copied.</summary>
+internal sealed class NoteOverlay : OverlayWindow
+{
+    private readonly TextBlock _text = new() { Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(3) };
+
+    public NoteOverlay()
+    {
+        Title = "Lantern note";
+        Content = new Border { Background = new SolidColorBrush(Color.FromArgb(225, 16, 18, 22)), CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 3, 14, 4), HorizontalAlignment = HorizontalAlignment.Center, Child = _text };
+        _clock.Tick += (_, _) => { _clock.Stop(); Hide(); };
+        Closed += (_, _) => _clock.Stop();
+    }
+
+    public void Say(string text, PixelRect at)
+    {
+        _text.Text = text;
+        ShowAt(at);
+        _clock.Stop();
+        _clock.Start();
+    }
 }
 
 /// <summary>The map in a normal window, for a second screen: then nothing at all is drawn over the game.</summary>

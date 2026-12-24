@@ -16,25 +16,47 @@ public interface ILobbyWire : IDisposable
 
 public enum LobbyStatus { Connecting, WaitingForHost, In, Full, Removed, Closed }
 
-public sealed record LobbyPlayer(string Id, string Name, bool IsHost, bool IsMe);
+/// <param name="Away">Their Lantern is closed or has no connection. The place in the lobby stays theirs.</param>
+public sealed record LobbyPlayer(string Id, string Name, bool IsHost, bool IsMe, bool Away = false);
+
+/// <summary>What is kept of a lobby while Lantern is closed, so that everybody is still in it afterwards.</summary>
+public sealed record LobbySeat
+{
+    /// <summary>The invite code. In the settings file it is encrypted by Windows.</summary>
+    public string Code { get; init; } = "";
+    public bool Host { get; init; }
+    public string Me { get; init; } = "";
+    /// <summary>Id and name, the host first.</summary>
+    public string[][] Players { get; init; } = [];
+    public string[] Refused { get; init; } = [];
+
+    /// <summary>A file changed by hand must not lead into a lobby that cannot work.</summary>
+    [JsonIgnore]
+    public bool IsSound => Code is { Length: > 0 } && Id(Me) && Refused is not null && Refused.All(Id) && Players is { Length: >= 1 and <= Lobby.MaxPlayers } &&
+        Players.All(p => p is { Length: 2 } && Id(p[0]) && p[1] is not null) && Players.Count(p => p[0] == Me) == 1 && (Players[0][0] == Me) == Host;
+
+    private static bool Id(string? s) => s is { Length: 16 } && s.All(char.IsAsciiHexDigit);
+}
 
 /// <summary>
-/// Up to four players see the same map. Whoever makes the lobby runs it: their Lantern keeps the list of players and the
-/// current map, everyone else follows it. All that is ever sent is a name chosen for the lobby, a random id and a map id,
+/// Up to four players see the same map, and stay together until they leave: closing Lantern only makes them away. Whoever
+/// makes the lobby runs it: their Lantern keeps the list of players and the current map, everyone else follows it. While
+/// it is closed the others go on by themselves, only nobody new can join. All that is ever sent is a name chosen for the lobby, a random id and a map id,
 /// and for a 1v1 that somebody shares its times, score and the names of its two players.
 /// Anything received is checked: unknown maps, long names and foreign or broken messages are dropped.
 /// </summary>
 public sealed class Lobby : IDisposable
 {
     public const int MaxPlayers = 4;
-    private static readonly TimeSpan SayHello = TimeSpan.FromMinutes(10), Gone = TimeSpan.FromMinutes(25), Retry = TimeSpan.FromSeconds(30), SendEvery = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan SayHello = TimeSpan.FromMinutes(10), Gone = TimeSpan.FromMinutes(70), Retry = TimeSpan.FromSeconds(30), SendEvery = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan SayHelloRarely = TimeSpan.FromMinutes(30), Quiet = TimeSpan.FromHours(1), SeatKept = TimeSpan.FromDays(1), PickCounts = TimeSpan.FromMinutes(2), DuelCounts = TimeSpan.FromHours(6);
     private static readonly TimeSpan HostGone = TimeSpan.FromSeconds(60);      // the host answers every hello
     private const int Burst = 5;
 
     private readonly Lock _lock = new();
     private readonly ILobbyWire _wire;
     private readonly Func<DateTime> _now;
-    private readonly string _me = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+    private readonly string _me;
     private readonly string _name;
     private readonly List<Member> _members = [];           // host: the truth; guest: what the host last said
     private readonly HashSet<string> _refused = [];
@@ -45,15 +67,17 @@ public sealed class Lobby : IDisposable
     private bool _connected, _disposed, _leaving, _sending;
     private bool _stateDue, _helloDue;
     private string? _pickDue;
+    private DateTime _pickAt;
+    private DateTime _lively;                              // when a player last did something
     private DateTime? _asked;                              // guest: a hello went out and nothing came back yet
     private DateTime _nextHello, _joining, _refill, _notBefore;
     private double _tokens = Burst;
 
-    private sealed class Member { public required string Id; public required string Name; public DateTime Seen; }
+    private sealed class Member { public required string Id; public required string Name; public DateTime Seen; public bool Away; }
 
     private sealed class Note
     {
-        [JsonPropertyName("t")] public string Kind { get; set; } = "";          // hello, bye, pick, state, end, duel
+        [JsonPropertyName("t")] public string Kind { get; set; } = "";          // hello, bye, away, pick, state, end, duel
         [JsonPropertyName("f")] public string From { get; set; } = "";
         [JsonPropertyName("n")] public string? Name { get; set; }
         [JsonPropertyName("m")] public string? Map { get; set; }
@@ -62,12 +86,14 @@ public sealed class Lobby : IDisposable
         [JsonPropertyName("s")] public long Sequence { get; set; }
         [JsonPropertyName("p")] public string[][]? Players { get; set; }        // [id, name], the host first
         [JsonPropertyName("x")] public string[]? Refused { get; set; }
+        [JsonPropertyName("w")] public string[]? Away { get; set; }             // ids; not beside the names, where older versions expect only two
         [JsonPropertyName("d")] public DuelState? Duel { get; set; }
         [JsonPropertyName("v")] public long Version { get; set; }               // of the 1v1
         [JsonPropertyName("o")] public string? Owner { get; set; }              // who made that version
     }
 
-    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+    // names in other scripts as they are: written as numbers they would take three times the room
+    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public Invite Invite { get; }
     public bool IsHost { get; }
@@ -82,20 +108,45 @@ public sealed class Lobby : IDisposable
     /// <summary>Another player changed the shared 1v1.</summary>
     public event Action? DuelChanged;
 
-    public Lobby(Invite invite, string name, bool host, ILobbyWire wire, Func<DateTime>? now = null)
+    /// <param name="back">The place this player had before Lantern was closed.</param>
+    public Lobby(Invite invite, string name, bool host, ILobbyWire wire, Func<DateTime>? now = null, LobbySeat? back = null)
     {
+        _me = back?.Me ?? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
         Invite = invite;
         IsHost = host;
         _name = CleanName(name) is { Length: > 0 } n ? n : host ? "Host" : "Player";
         _wire = wire;
         _now = now ?? (() => DateTime.UtcNow);
         _refill = _now();
+        _lively = _refill;
+        // the others only follow higher numbers, also those of a host that was closed in between
+        if (host) _sequence = new DateTimeOffset(DateTime.SpecifyKind(_now(), DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+        if (host) _round = (int)(_sequence / 1000 % 1_000_000_000);
         if (host) { _host = _me; _members.Add(new Member { Id = _me, Name = _name, Seen = DateTime.MaxValue }); }
-        _wire.Connected += OnConnected;
-        _wire.Received += OnReceived;
+        if (back is null) return;
+        if (!host) _host = back.Players[0][0];
+        _refused.UnionWith(back.Refused);
+        // nobody counts as there until they say so
+        _members.AddRange(back.Players.Where(p => !host || p[0] != _me).Select(p => new Member { Id = p[0], Name = p[0] == _me ? _name : NameOf(p[1]), Seen = _now(), Away = p[0] != _me }));
     }
 
-    public void Start() => _wire.Start();
+    /// <summary>To come back with later; null when there is no place in this lobby any more, or not yet.</summary>
+    public LobbySeat? Seat
+    {
+        get
+        {
+            lock (_lock)
+                return Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed || _host is null || !_members.Any(m => m.Id == _me) ? null
+                    : new LobbySeat { Code = Invite.Code, Host = IsHost, Me = _me, Players = [.. _members.Select(m => new[] { m.Id, m.Name })], Refused = [.. _refused] };
+        }
+    }
+
+    public void Start()
+    {
+        _wire.Connected += OnConnected;
+        _wire.Received += OnReceived;
+        _wire.Start();
+    }
 
     public static string CleanName(string? name)
     {
@@ -105,8 +156,13 @@ public sealed class Lobby : IDisposable
 
     public IReadOnlyList<LobbyPlayer> Players
     {
-        get { lock (_lock) return [.. _members.Select(m => new LobbyPlayer(m.Id, m.Name, m.Id == _host, m.Id == _me))]; }
+        get { lock (_lock) return [.. _members.Select(m => new LobbyPlayer(m.Id, m.Name, m.Id == _host, m.Id == _me, m.Away || m.Id == _host && !IsHost && Status != LobbyStatus.In))]; }
     }
+
+    /// <summary>The host's Lantern is closed or cannot be reached. The others hear each other all the same.</summary>
+    public bool WithoutHost { get { lock (_lock) return Alone; } }
+
+    private bool Alone => !IsHost && Status == LobbyStatus.WaitingForHost && _host is not null && _members.Any(m => m.Id == _me);
 
     // ---------------------------------------------------------------- what this player does
 
@@ -120,7 +176,7 @@ public sealed class Lobby : IDisposable
         {
             if (Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed || (map.Id == _map && !byHand)) return;
             if (IsHost) Accept(map.Id, _name);
-            else _pickDue = map.Id;
+            else (_pickDue, _pickAt) = (map.Id, _now());
         }
         _ = Flush();
     }
@@ -138,7 +194,7 @@ public sealed class Lobby : IDisposable
     {
         get
         {
-            lock (_lock) return _duel is null ? null : (Aged(), _members.Find(m => m.Id == _duelOwner)?.Name ?? "");
+            lock (_lock) { ForgetDuel(); return _duel is null ? null : (Aged(), _members.Find(m => m.Id == _duelOwner)?.Name ?? ""); }
         }
     }
 
@@ -149,6 +205,7 @@ public sealed class Lobby : IDisposable
         {
             if (!state.IsSound || Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed) return;
             (_duel, _duelOwner, _duelAt, _duelDue) = (state, _me, _now(), true);
+            _lively = _now();
             _duelVersion++;
         }
         _ = Flush();
@@ -158,15 +215,23 @@ public sealed class Lobby : IDisposable
     private DuelState Aged() => !_duel!.Running ? _duel
         : _duel with { Elapsed = Math.Clamp(_duel.Elapsed + (long)(_now() - _duelAt).TotalMilliseconds, 0, (long)Core.Duel.Longest.TotalMilliseconds) };
 
+    /// <summary>People stay in a lobby for days, but the 1v1 of yesterday is over.</summary>
+    private void ForgetDuel()
+    {
+        if (_duel is not null && _now() - _duelAt > DuelCounts) (_duel, _duelDue) = (null, false);      // its number is kept: the next one has to be newer
+    }
+
     private bool HearDuel(Note note)
     {
+        ForgetDuel();
         if (note.Duel is not { IsSound: true } state || note.Owner is not { Length: 16 } owner || note.Version is < 1 or > 1_000_000) return false;
         if (_members.Find(m => m.Id == note.From) is not { } member) return false;
-        member.Seen = IsHost ? _now() : member.Seen;
+        if (IsHost) { member.Seen = _now(); if (member.Away) { member.Away = false; _stateDue = true; } }
         var order = note.Version != _duelVersion ? note.Version.CompareTo(_duelVersion) : string.CompareOrdinal(owner, _duelOwner);
         if (order < 0) _duelDue = true;                    // they missed something
         if (order <= 0) return false;
-        (_duel, _duelVersion, _duelOwner, _duelAt, _duelDue) = (state with { NameA = CleanName(state.NameA), NameB = CleanName(state.NameB) }, note.Version, owner, _now(), false);
+        _lively = _now();
+        (_duel, _duelVersion, _duelOwner, _duelAt, _duelDue) = (state with { NameA = CleanName(state.NameA), NameB = CleanName(state.NameB), Names = state.Names?.Select(CleanName).ToArray() }, note.Version, owner, _now(), false);
         return true;
     }
 
@@ -175,9 +240,9 @@ public sealed class Lobby : IDisposable
     {
         lock (_lock)
         {
-            if (!IsHost || _map is null) return;
+            if (_map is null || !IsHost && !Alone) return;
             _map = null;
-            _stateDue = true;
+            _stateDue = IsHost;
         }
         _ = Flush();
     }
@@ -194,12 +259,18 @@ public sealed class Lobby : IDisposable
         _ = Flush();
     }
 
+    /// <summary>For good. Without the host there is no lobby, so it ends for everybody then.</summary>
+    public Task LeaveAsync() => Stop(IsHost ? "end" : "bye");
+
+    /// <summary>Lantern is closed: this player stays in the lobby, and so do the others.</summary>
+    public Task PauseAsync() => Stop("away");
+
     /// <summary>Tells the others, at most for a moment, then stops.</summary>
-    public async Task LeaveAsync()
+    private async Task Stop(string word)
     {
         bool tell;
         lock (_lock) { tell = !_disposed && _connected && Status is LobbyStatus.In or LobbyStatus.WaitingForHost; _leaving = true; }
-        if (tell) await Task.WhenAny(_wire.SendAsync(Seal(new Note { Kind = IsHost ? "end" : "bye", From = _me })), Task.Delay(2000)).ConfigureAwait(false);
+        if (tell) await Task.WhenAny(_wire.SendAsync(Seal(new Note { Kind = word, From = _me })), Task.Delay(2000)).ConfigureAwait(false);
         Dispose();
     }
 
@@ -213,13 +284,14 @@ public sealed class Lobby : IDisposable
             var now = _now();
             if (IsHost)
             {
-                if (_members.RemoveAll(m => m.Id != _me && now - m.Seen > Gone) > 0) changed = _stateDue = true;
+                foreach (var m in _members.Where(m => !m.Away && m.Id != _me && now - m.Seen > Gone)) m.Away = changed = _stateDue = true;
             }
             else if (Status is LobbyStatus.Connecting or LobbyStatus.WaitingForHost or LobbyStatus.In && now >= _nextHello)
             {
                 _helloDue = true;
-                // after a quarter of an hour without a host, ask less often
-                _nextHello = now + (Status == LobbyStatus.In || now - _joining > TimeSpan.FromMinutes(15) ? SayHello : Retry);
+                // after a quarter of an hour without a host, or an hour in which nobody did anything, ask less often:
+                // people stay in a lobby for days, and the relay takes 250 messages a day
+                _nextHello = now + (Status != LobbyStatus.In && now - _joining < TimeSpan.FromMinutes(15) ? Retry : now - _lively > Quiet ? SayHelloRarely : SayHello);
             }
             if (Status == LobbyStatus.In && !IsHost && now - _asked > HostGone) { Status = LobbyStatus.WaitingForHost; _joining = now; _nextHello = now; changed = true; }
             if (Status == LobbyStatus.Connecting && !IsHost && now - _joining > TimeSpan.FromSeconds(8)) { Status = LobbyStatus.WaitingForHost; changed = true; }
@@ -278,12 +350,18 @@ public sealed class Lobby : IDisposable
     private (MapInfo, string)? HostHears(Note note)
     {
         var member = _members.Find(m => m.Id == note.From);
+        if (note.Kind == "away")
+        {
+            if (member is { Away: false }) { member.Away = _stateDue = true; member.Seen = _now(); }
+            return null;
+        }
+        if (member is { Away: true }) { member.Away = false; _stateDue = true; }
         switch (note.Kind)
         {
             case "hello":
                 if (member is not null) { member.Seen = _now(); member.Name = NameOf(note.Name); }
                 else if (_refused.Contains(note.From)) { }
-                else if (_members.Count < MaxPlayers) _members.Add(new Member { Id = note.From, Name = NameOf(note.Name), Seen = _now() });
+                else if (Room(NameOf(note.Name))) _members.Add(new Member { Id = note.From, Name = NameOf(note.Name), Seen = _now() });
                 else { _full.Remove(note.From); _full.Add(note.From); if (_full.Count > 8) _full.RemoveAt(0); }
                 _stateDue = true;
                 _duelDue |= _duel is not null;             // after the players, or they would not know who it comes from
@@ -302,11 +380,22 @@ public sealed class Lobby : IDisposable
         }
     }
 
+    /// <summary>
+    /// A place that is free. Somebody who comes back as a stranger (new PC, settings gone) gets the one they had, and one
+    /// whose player was away for a day is given to whoever needs it.
+    /// </summary>
+    private bool Room(string name)
+    {
+        if (_members.Find(m => m.Away && m.Name == name && name is not "Player") is { } same) _members.Remove(same);
+        else if (_members.Count >= MaxPlayers && _members.Where(m => m.Away && _now() - m.Seen > SeatKept).MinBy(m => m.Seen) is { } old) _members.Remove(old);
+        return _members.Count < MaxPlayers;
+    }
+
     private readonly List<string> _full = [];               // told once that there was no room
 
     private void Accept(string map, string by)
     {
-        (_map, _by) = (map, by);
+        (_map, _by, _lively) = (map, by, _now());
         _round++;
         _stateDue = true;
     }
@@ -315,13 +404,28 @@ public sealed class Lobby : IDisposable
     {
         if (Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed) return null;
         if (note.Kind == "end" && note.From == _host) { Status = LobbyStatus.Closed; _members.Clear(); return null; }
+        if (note.Kind == "away")
+        {
+            if (note.From != _host) { if (Alone && _members.Find(m => m.Id == note.From) is { } gone) gone.Away = true; return null; }      // else the host tells
+            // says so itself when it is back: no need to ask every half minute
+            (Status, _joining, _asked, _nextHello) = (LobbyStatus.WaitingForHost, _now() - TimeSpan.FromMinutes(15), null, _now() + SayHello);
+            return null;
+        }
+        if (Alone && note.Kind is "pick" or "hello" or "bye" && _members.Find(m => m.Id == note.From) is { } other)
+        {
+            other.Away = note.Kind == "bye";
+            if (note.Kind != "pick" || MapCatalog.ById(note.Map) is not { } theirs || theirs.Id == _map) return null;
+            (_map, _lively) = (theirs.Id, _now());
+            if (_pickDue == _map) _pickDue = null;
+            return (theirs, other.Name);
+        }
         if (note.Kind != "state" || note.Players is not { Length: >= 1 and <= MaxPlayers } players) return null;
         if (players.Any(p => p is not { Length: 2 } || p[0] is not { Length: 16 }) || players[0][0] != note.From) return null;
         if (_host is not null && (note.From != _host || note.Sequence <= _sequence)) return null;
 
         if (!players.Any(p => p[0] == _me))
         {
-            if (note.Refused?.Contains(_me) == true) { Status = Status == LobbyStatus.In ? LobbyStatus.Removed : LobbyStatus.Full; _members.Clear(); }
+            if (note.Refused?.Contains(_me) == true) { Status = Status == LobbyStatus.In || _members.Any(m => m.Id == _me) ? LobbyStatus.Removed : LobbyStatus.Full; _members.Clear(); }
             else if (Status == LobbyStatus.In) { _helloDue = true; Status = LobbyStatus.WaitingForHost; }      // dropped after a long silence
             return null;
         }
@@ -330,11 +434,14 @@ public sealed class Lobby : IDisposable
         _asked = null;
         var joined = Status != LobbyStatus.In;
         Status = LobbyStatus.In;
+        _duelDue |= joined && _duel is not null;             // a host that was closed no longer knows of it
         _nextHello = _now() + SayHello;
         _members.Clear();
-        _members.AddRange(players.Select(p => new Member { Id = p[0], Name = NameOf(p[1]) }));
+        _members.AddRange(players.Select(p => new Member { Id = p[0], Name = NameOf(p[1]), Away = note.Away?.Contains(p[0]) == true }));
 
+        _helloDue |= note.Away?.Contains(_me) == true;       // but I am here
         var news = note.Round != _round;
+        if (news) _lively = _now();
         _round = note.Round;
         _map = note.Map;
         if (!news || MapCatalog.ById(note.Map) is not { } map) return null;
@@ -363,18 +470,21 @@ public sealed class Lobby : IDisposable
                 _tokens = Math.Min(Burst, _tokens + (now - _refill) / SendEvery);
                 _refill = now;
                 if (_disposed || _leaving || _sending || !_connected || _tokens < 1 || now < _notBefore) return;
+                if (now - _pickAt > PickCounts) _pickDue = null;            // that match is long over
+                ForgetDuel();
                 if (_helloDue) { note = new Note { Kind = "hello", From = _me, Name = _name }; _helloDue = false; _asked ??= now; }
-                else if (_pickDue is not null && Status == LobbyStatus.In) { note = new Note { Kind = "pick", From = _me, Map = _pickDue }; _pickDue = null; }
+                else if (_pickDue is not null && (Status == LobbyStatus.In || Alone)) { if (Alone) _map = _pickDue; note = new Note { Kind = "pick", From = _me, Map = _pickDue }; _pickDue = null; }
                 else if (_stateDue)
                 {
                     note = new Note
                     {
                         Kind = "state", From = _me, Map = _map, By = _by, Round = _round, Sequence = ++_sequence,
                         Players = [.. _members.Select(m => new[] { m.Id, m.Name })], Refused = [.. _refused.TakeLast(8), .. _full],
+                        Away = _members.Any(m => m.Away) ? [.. _members.Where(m => m.Away).Select(m => m.Id)] : null,
                     };
                     _stateDue = false;
                 }
-                else if (_duelDue && Status == LobbyStatus.In) { note = new Note { Kind = "duel", From = _me, Duel = Aged(), Version = _duelVersion, Owner = _duelOwner }; _duelDue = false; }
+                else if (_duelDue && _duel is not null && (Status == LobbyStatus.In || Alone)) { note = new Note { Kind = "duel", From = _me, Duel = Aged(), Version = _duelVersion, Owner = _duelOwner }; _duelDue = false; }
                 else return;
                 _tokens--;
                 _sending = true;

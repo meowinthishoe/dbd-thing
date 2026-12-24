@@ -158,10 +158,10 @@ public class DuelTests
     {
         Run(41.5); Run(60);
         Run(75.25); Run(3);
-        Assert.Equal("Ana 1 : 1 Player 2\n1.  0:41.50 - 1:00.00\n2.  1:15.25 - 0:03.00", _duel.Result("Ana", ""));
+        Assert.Equal("Ana 1 : 1 Player 2\n1.  0:41.50 - 1:00.00\n2.  1:15.25 - 0:03.00", _duel.Result(["Ana", ""]));
         for (var i = 0; i < 40; i++) { Run(2); Run(1); }
         Assert.Equal(Duel.MostRounds, _duel.Rounds.Count);
-        Assert.True(_duel.State("", "").IsSound);
+        Assert.True(_duel.State(["", ""]).IsSound);
     }
 
     [Fact]
@@ -170,20 +170,20 @@ public class DuelTests
         var there = new Duel(() => _now);
         _duel.FirstTo = 3;
         Run(12.5);
-        there.Take(_duel.State("Ana", "Ben"));
+        there.Take(_duel.State(["Ana", "Ben"]));
         Assert.Equal((1, 3, TimeSpan.FromSeconds(12.5)), (there.Turn, there.FirstTo, there.Time(0)));
         _now += TimeSpan.FromSeconds(5);
         there.StartOrStop();                                    // the other one runs, and their PC measures
-        var started = there.State("Ana", "Ben");
+        var started = there.State(["Ana", "Ben"]);
         _now += TimeSpan.FromSeconds(1);                        // on its way
         _duel.Take(started);
         _now += TimeSpan.FromSeconds(20);
         Assert.Equal(TimeSpan.FromSeconds(20), _duel.Time(1));  // a little behind
         _duel.Correct(0, 1);
-        there.Take(_duel.State("Ana", "Ben"));                  // news about the score does not move the clock that counts
+        there.Take(_duel.State(["Ana", "Ben"]));                  // news about the score does not move the clock that counts
         Assert.Equal((TimeSpan.FromSeconds(21), 1), (there.Time(1), there.Score(0)));
         there.StartOrStop();
-        _duel.Take(there.State("Ana", "Ben"));
+        _duel.Take(there.State(["Ana", "Ben"]));
         Assert.Equal((TimeSpan.FromSeconds(21), 1, 1), (_duel.Time(1), _duel.Score(0), _duel.Score(1)));
     }
 
@@ -192,10 +192,10 @@ public class DuelTests
     {
         var there = new Duel(() => _now);
         _duel.StartOrStop();
-        there.Take(_duel.State("", ""));
+        there.Take(_duel.State(["", ""]));
         _now += TimeSpan.FromSeconds(30);
         _duel.StartOrStop();
-        there.Take(_duel.State("", ""));
+        there.Take(_duel.State(["", ""]));
         _now += TimeSpan.FromSeconds(0.4);
         there.StartOrStop();
         Assert.False(there.Running);
@@ -207,7 +207,7 @@ public class DuelTests
     [Fact]
     public void A_state_that_makes_no_sense_is_not_used()
     {
-        var good = _duel.State("", "");
+        var good = _duel.State(["", ""]);
         Assert.True(good.IsSound);
         foreach (var bad in new[]
                  {
@@ -245,5 +245,93 @@ public class DuelTests
                 Assert.True(r.X >= game.X && r.Right <= game.Right && r.Y >= game.Y, $"{r} in {game}");
                 foreach (var read in new[] { Area.MapName, Area.MainMenu, Area.MenuButton }) Assert.True(r.Bottom < read.On(game).Y);
             }
+    }
+
+    // ---------------------------------------------------------------- winner stays
+
+    private static readonly string[] Four = ["Ana", "Ben", "Cy", "Dee"];
+    private string Seats => string.Join(" ", new[] { _duel.On(0), _duel.On(1) }.Concat(_duel.Waiting).Select(p => Four[p]));
+
+    [Fact]
+    public void The_winner_stays_and_the_next_in_line_comes_in()
+    {
+        _duel.SetPlayers(4);
+        Run(10);
+        Run(20);                                               // Ben wins
+        Assert.Equal("Ana Ben Cy Dee", Seats);                 // the result stays to be read
+        Assert.Equal((2, 0), _duel.Change);
+        Run(30);
+        Assert.Equal("Cy Ben Dee Ana", Seats);
+        Run(5);                                                // Cy wins
+        Run(7);
+        Assert.Equal("Cy Dee Ana Ben", Seats);
+        Run(7);                                                // nobody's round: the same two again
+        Assert.Null(_duel.Change);
+        Run(1);
+        Assert.Equal("Cy Dee Ana Ben", Seats);
+        Assert.Equal([0, 1, 1, 0], Enumerable.Range(0, 4).Select(_duel.ScoreOf));
+        Assert.Equal((1, 0), Score);                           // of the two who play
+        Assert.Equal("Ben 1, Cy 1, Ana 0, Dee 0\n1.  Ana 0:10.00 - 0:20.00 Ben\n2.  Cy 0:30.00 - 0:05.00 Ben\n3.  Cy 0:07.00 - 0:07.00 Dee", _duel.Result(Four));
+    }
+
+    [Fact]
+    public void Undo_brings_the_former_players_back()
+    {
+        _duel.SetPlayers(3);
+        Run(10);
+        Run(20);
+        _duel.StartOrStop();
+        Assert.Equal("Cy Ben Ana", Seats);
+        _duel.Undo();
+        Assert.Equal("Ana Ben Cy", Seats);
+        Assert.True(_duel.Finished);
+        _duel.Undo();                                          // and Ben's run goes on
+        Assert.Equal((true, 0), (_duel.Running, _duel.ScoreOf(1)));
+    }
+
+    [Fact]
+    public void A_match_of_three_ends_and_the_next_begins_with_the_next_in_line()
+    {
+        _duel.SetPlayers(3);
+        _duel.FirstTo = 2;
+        Run(1); Run(2);
+        Run(1); Run(2);
+        Assert.Equal((1, "Cy Ben Ana"), (_duel.Winner, Seats));
+        _duel.StartOrStop();
+        Assert.Equal(("Ana Ben Cy", 0, 0), (Seats, _duel.ScoreOf(1), _duel.Rounds.Count));
+    }
+
+    [Fact]
+    public void The_number_of_players_can_change_in_between()
+    {
+        Run(1); Run(2);
+        _duel.SetPlayers(3);
+        Assert.Equal(("Ana Ben Cy", 1), (Seats, _duel.ScoreOf(1)));
+        Run(3); Run(2);                                        // Cy beats Ben
+        _duel.StartOrStop();
+        Assert.Equal("Cy Ana Ben", Seats);
+        _duel.SetPlayers(2);                                   // Cy goes home
+        Assert.Equal(("Ana Ben", false, 1), (Seats, _duel.Running, _duel.Rounds.Count));
+        Assert.False(_duel.CanUndo);
+        _duel.Correct(2, 1);                                   // a button for somebody who is gone
+        Assert.Equal((0, 1), Score);
+    }
+
+    [Fact]
+    public void Three_players_arrive_as_they_are_and_older_versions_see_who_plays()
+    {
+        _duel.SetPlayers(3);
+        Run(10); Run(20);
+        _duel.StartOrStop();
+        var s = System.Text.Json.JsonSerializer.Deserialize<DuelState>(System.Text.Json.JsonSerializer.Serialize(_duel.State(Four)))!;
+        Assert.True(s.IsSound);
+        Assert.Equal(("Cy", "Ben", 0, 1), (s.NameA, s.NameB, s.Score[0], s.Score[1]));
+        var other = new Duel(() => _now);
+        other.Take(s);
+        Assert.Equal((3, 2, 1, true), (other.Players, other.On(0), other.On(1), other.Running));
+        Assert.Equal(_duel.Rounds, other.Rounds);
+        Assert.Null(new Duel(() => _now).State(Four).Order);   // two players send what they always did
+        foreach (var bad in new[] { s with { Order = [0, 1] }, s with { Order = [0, 1, 1] }, s with { Order = [0, 1, 7] }, s with { Names = null }, s with { Names = ["a", "b", null!] }, s with { Wins = [1, 2] }, s with { Wins = [1, 2, 200] }, s with { Who = [0, 9] }, s with { Who = null } })
+            Assert.False(bad.IsSound);
     }
 }

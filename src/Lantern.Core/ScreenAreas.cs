@@ -89,6 +89,13 @@ public static class OverlayPlacement
         return new PixelRect(right ? game.Right - margin - (int)w : game.X + margin, (int)y, Math.Max(1, (int)w), Math.Max(1, (int)h));
     }
 
+    /// <summary>A line that says what a key did, in the middle below the clocks of a 1v1, for a moment.</summary>
+    public static PixelRect Note(PixelRect game)
+    {
+        int w = Math.Min(game.Width, game.Height * 9 / 10), h = Math.Max(24, game.Height / 18);
+        return new PixelRect(game.X + (game.Width - w) / 2, game.Y + game.Height * 20 / 100, w, h);
+    }
+
     /// <summary>What automatic reading would lose behind the picture: the overlay is part of what a screen copy sees.</summary>
     public static (bool Name, bool Menu) Covers(PixelRect map, PixelRect game) =>
         (Overlap(map, NameText(game)), Overlap(map, Area.MenuButton.On(game)));
