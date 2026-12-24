@@ -45,6 +45,23 @@ public sealed class Settings
     public string DuelKeys { get; set; } = "F1";
     public string DuelSwitchKeys { get; set; } = "F2";
     public string DuelClearKeys { get; set; } = "F3";
+    public string DuelUndoKeys { get; set; } = "F4";
+    public int DuelFirstTo { get; set; }                       // so many rounds win; 0 plays on without an end
+    public WindowSpot? DuelSpot { get; set; }                  // of its window for streaming
+
+    // Timers
+    public bool TimersOn { get; set; }                         // only then are their keys taken from other programs
+    public bool TimersRight { get; set; }                      // on the right side of the game instead of the left one
+    public int TimersSize { get; set; } = 4;                   // of each, in percent of the game's height
+    public List<TimerSetup> Timers { get; set; } = [];         // always three, see Checked
+    private static readonly int[] UsualSeconds = [60, 30, 10];
+
+    // A game that is not in English
+    public string GameLanguage { get; set; } = "";             // of the text recognition, like "de-DE"; empty for English
+    public List<TaughtWord> GameWords { get; set; } = [];
+
+    // Reply
+    public List<Phrase>? Phrases { get; set; }                 // null until there were any: then it starts with a few
 
     // Lobby
     public string PlayerName { get; set; } = "";
@@ -82,7 +99,7 @@ public sealed class Settings
         {
             try
             {
-                return File.Exists(path) ? (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new()).Checked() : new();
+                return File.Exists(path) ? (JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new()).Checked() : new Settings().Checked();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 5)
             {
@@ -90,7 +107,7 @@ public sealed class Settings
             }
             catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
             {
-                return new() { FileUnusable = true };
+                return new Settings { FileUnusable = true }.Checked();
             }
         }
     }
@@ -129,6 +146,9 @@ public sealed class Settings
         SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;
         if (MapKeys == ChatKeys || MapKeys == SearchKeys || ChatKeys == SearchKeys) (MapKeys, ChatKeys, SearchKeys) = (UsualMapKeys, UsualChatKeys, UsualSearchKeys);
         CheckNewerKeys();
+        Phrases = Phrases is null ? Core.Phrases.Usual() : Core.Phrases.Checked(Phrases);
+        GameWords = Core.GameWords.Checked(GameWords);
+        GameLanguage = GameLanguage is { Length: <= 20 } language && language.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') ? language : "";
         GeminiKey ??= "";
         ClaudeKey ??= "";
         GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? GeminiTranslator.DefaultModel : GeminiModel;
@@ -148,11 +168,22 @@ public sealed class Settings
         DuelKeys = Free(DuelKeys);
         DuelSwitchKeys = Free(DuelSwitchKeys);
         DuelClearKeys = Free(DuelClearKeys);
+        DuelUndoKeys = Free(DuelUndoKeys);
+        DuelFirstTo = Math.Clamp(DuelFirstTo, 0, Duel.MostWins);
+        TimersSize = Math.Clamp(TimersSize, 3, 6);
+        Timers = [.. (Timers ?? []).OfType<TimerSetup>().Take(Core.Timers.Count)];
+        while (Timers.Count < Core.Timers.Count) Timers.Add(new TimerSetup { Seconds = UsualSeconds[Timers.Count] });
+        foreach (var t in Timers)
+        {
+            t.Name = Lobby.CleanName(t.Name);
+            t.Seconds = Math.Clamp(t.Seconds, TimerSetup.Shortest, TimerSetup.Longest);
+            t.Keys = Free(t.Keys);
+        }
 
         string Free(string keys, string[]? others = null)
         {
             var good = Shortcut.Parse(keys)?.ToString();
-            if (good is null || used.Contains(good)) good = (others ?? [.. Enumerable.Range(1, 11).Select(n => "F" + n)]).First(k => !used.Contains(k));
+            if (good is null || used.Contains(good)) good = (others ?? [.. Enumerable.Range(1, 11).Select(n => "F" + n), .. Enumerable.Range(1, 11).Select(n => "Ctrl+Alt+F" + n)]).First(k => !used.Contains(k));
             used.Add(good);
             return good;
         }

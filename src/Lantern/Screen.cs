@@ -102,16 +102,29 @@ internal sealed record Shot(byte[] Bgra, int Width, int Height)
 }
 
 /// <summary>Text recognition that is part of Windows 10/11. Runs on this PC; no model to install, no network.</summary>
-internal sealed class TextReader
+/// <param name="language">Of the game, like "de-DE"; empty for English.</param>
+internal sealed class TextReader(string language)
 {
-    private readonly OcrEngine? _engine = Create();
+    private readonly OcrEngine? _engine = Create(language);
 
     public bool Available => _engine is not null;
+    public string Language => _engine?.RecognizerLanguage.LanguageTag ?? "none";
 
-    private static OcrEngine? Create()
+    /// <summary>The ones Windows can read, by their names there.</summary>
+    public static IReadOnlyList<(string Tag, string Name)> Languages
+    {
+        get
+        {
+            try { return [.. OcrEngine.AvailableRecognizerLanguages.Select(l => (l.LanguageTag, l.DisplayName))]; }
+            catch (Exception) { return []; }
+        }
+    }
+
+    private static OcrEngine? Create(string wanted)
     {
         try
         {
+            if (wanted.Length > 0 && OcrEngine.AvailableRecognizerLanguages.FirstOrDefault(l => l.LanguageTag.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } own && OcrEngine.TryCreateFromLanguage(own) is { } engine) return engine;
             var english = OcrEngine.AvailableRecognizerLanguages.FirstOrDefault(l => l.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));
             return (english is null ? null : OcrEngine.TryCreateFromLanguage(english)) ?? OcrEngine.TryCreateFromUserProfileLanguages();
         }

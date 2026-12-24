@@ -1,11 +1,12 @@
 # Lantern
 
-A small Windows helper for Dead by Daylight. It does four things:
+A small Windows helper for Dead by Daylight. It does five things:
 
 - **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the lobby or the main menu. All maps from [hens333.com/callouts](https://hens333.com/callouts/) (58 in December 2026), each in classic and dark. New maps are picked up from there once a day, or with **Check for new maps**.
 - **Lobby.** Up to 4 friends see the same map. One person creates the lobby and sends the invite code; whoever finds or clicks the map first sets it for everyone.
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
-- **1v1 clocks.** Two clocks and a score at the top of the game, off until you switch them on. You start and stop them with a key; nothing is read from the game for it.
+- **1v1 clocks.** Two clocks and a score at the top of the game, off until you switch them on. You start and stop them with a key; nothing is read from the game for it. In a lobby, both players can share them.
+- **Timers.** Three countdowns you start with a key, also off until you switch them on.
 
 You can also find a map by typing a few letters and pressing Enter, and drag the overlay anywhere, resize it, turn it or make it see-through.
 
@@ -28,16 +29,32 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 | F1 | 1v1: start or stop the clock |
 | F2 | 1v1: the other player |
 | F3 | 1v1: clear both clocks |
+| F4 | 1v1: undo the last key |
+| F5, F6, F7 | start or stop a timer |
 
-You can pick other keys on the **Settings** page, and for the 1v1 on its own page. The three 1v1 keys are only taken from the game while the clocks are switched on.
+You can pick other keys on the **Settings** page, and for the 1v1 and the timers on their own pages. Those keys are only taken from the game while the clocks or the timers are switched on.
 
 ## Replying in another language
 
 Ctrl+Alt+R brings Lantern to the front with the cursor in the reply box on the **Home** page. The language is the one of the last message that was translated; you can pick another. Enter translates what you typed and copies it. Lantern also shows what the translation says in your own language, so you can check it. Then click into the game's chat and paste it with Ctrl+V: Lantern never types into the game. It uses the same key as the chat translation, and the shortcut does nothing during a match.
 
+**Quick phrases** below it copy something you write often with one click, in the language that is picked. Each phrase is translated once per language and then kept in the settings. After a reply, **Keep as a quick phrase** adds it to them.
+
 ## 1v1
 
-Both players run once as survivor, and the longer run wins the round. F1 starts the clock of the first player and stops it, then does the same for the second. The time of the second turns green once it is ahead. After that the score counts up by itself, and F1 begins the next round. F2 changes whose turn it is, also to do a run again. A wrong score is corrected on the **1v1** page.
+Both players run once as survivor, and the longer run wins the round. F1 starts the clock of the first player and stops it, then does the same for the second. The time of the second turns green once it is ahead. After that the score counts up by itself, and F1 begins the next round. F2 changes whose turn it is, also to do a run again. F4 takes back the last key: a clock stopped by mistake goes on as if it had never stood still. A wrong score is corrected on the **1v1** page.
+
+A match can go to a number of rounds, like first to 3. The page lists all rounds, and **Copy result** copies them. **Window for streaming** shows the clocks in an ordinary window that OBS can capture.
+
+**With a friend.** Create a lobby, then press **Share with the lobby** on the 1v1 page. Your friend joins the lobby and presses **Join the 1v1** there. From then on both see the same clocks and both can use their keys; others in the lobby can watch the same way. The PC on which a clock was started measures it, so the same player should also stop it: from the other PC the time is off by as long as the message takes. When both press at the end of a run, the second press within two seconds is ignored.
+
+## Timers
+
+Three countdowns with a name, a time and a key of their own. The key starts a timer, and stops it when it runs. Lantern does not know what happens in the game: a timer only runs when you start it.
+
+## Game not in English
+
+Lantern knows the map names and menus only in English. For another language, open **Settings**, pick the language under "Game not in English?" and play a match. The lines Lantern has read then show up there: click the name of the map, say which one it is, and press **Remember**. A map taught once is known with all its layouts (II, III, …). For maps to go away by themselves after a match, also teach the big button at the bottom right of the lobby and of the screen after a match, and two entries of the main menu. This was tried with a stand-in window, not yet with the real game.
 
 ## Is it safe?
 
@@ -47,7 +64,7 @@ Both players run once as survivor, and the longer run wins the round. F1 starts 
 
 **What nobody can promise.** Behaviour doesn't publish a list of allowed tools, so no third-party program is 100% ban-proof, this one included. Two things lower the risk further:
 
-- **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation and the 1v1 clocks are off too, nothing is drawn over the game.
+- **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation, the 1v1 clocks and the timers are off too, nothing is drawn over the game.
 - You can switch off automatic map reading and pick maps by hand. If chat translation is off too, the screen is never read.
 
 **What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic, only the new lines and only when one shows up in it, and only while the bar you type in ("Enter text...") is on the screen: Lantern recognises it by its shape, also just below the marked box, and cuts it off first. Nothing is sent during a match, in the main menu or on other screens. A reply goes there as text, only when you press Enter or **Translate**. The Home page counts the requests of today and shows the last picture (kept in memory only), and the Safety page lists every connection. When the Gemini model you picked is busy, the same picture goes to a second Gemini model with the same key; if you pay for your key, that one can cost more. On Gemini's free plan Google may use what you send to improve its products.
@@ -55,6 +72,8 @@ Both players run once as survivor, and the longer run wins the round. F1 starts 
 ## Settings
 
 On the **Settings** page you can let Lantern start with Windows (also hidden), keep it running as an icon next to the clock when you close the window, change the shortcuts, and choose the folders for the settings and the pictures.
+
+If something does not work, **Copy problem report** at the bottom of that page copies the version, your settings, the last words read from the game and the last errors. It is only copied, never sent, and holds no pictures, keys or invite codes. The words can include names of players, so look at it before you pass it on.
 
 ## Updates
 
@@ -66,7 +85,7 @@ The fingerprint protects against a damaged or swapped download. It can't protect
 
 The Lantern of the person who creates it runs the lobby: it keeps the player list, stops at four, and can remove people. When they close Lantern, the lobby ends.
 
-Players don't connect to each other. Messages go through [ntfy.sh](https://ntfy.sh), a free public relay, so there is no router setup and nobody in the lobby sees your IP address. The relay itself does see it, like any site you visit, but it can't read the messages: they are encrypted with a key made from the invite code. They hold only your lobby name, a random id and the map. Without a lobby there is no connection to the relay.
+Players don't connect to each other. Messages go through [ntfy.sh](https://ntfy.sh), a free public relay, so there is no router setup and nobody in the lobby sees your IP address. The relay itself does see it, like any site you visit, but it can't read the messages: they are encrypted with a key made from the invite code. They hold only your lobby name, a random id and the map, and the names, times and score of a 1v1 if somebody shares one. Without a lobby there is no connection to the relay.
 
 Anyone with the code can follow the lobby, so give it only to people you play with. Removing someone takes them off the list; to lock them out for good, create a new lobby.
 

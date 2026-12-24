@@ -74,6 +74,21 @@ public static class OverlayPlacement
         return new PixelRect(game.X + margin + (int)Math.Round(x), game.Y + margin, Math.Max(1, (int)w), Math.Max(1, (int)h));
     }
 
+    /// <summary>
+    /// The countdowns: below the top of the game, where the clocks of a 1v1 may be, and above everything that is read.
+    /// </summary>
+    /// <param name="rows">How many there is room for, shown or not.</param>
+    public static PixelRect Timers(PixelRect game, bool right, int sizePercent, int rows, double aspect)
+    {
+        var margin = game.Height / 60;
+        var bottom = game.Y + Area.MainMenu.Y * game.Height - 1;
+        double h = game.Height * Math.Clamp(sizePercent, 3, 6) * rows / 100.0, w = h * aspect;
+        var shrink = Math.Min(1, (game.Width - 2 * margin) / w);
+        (w, h) = (w * shrink, h * shrink);
+        var y = Math.Min(game.Y + game.Height * 0.18, bottom - h);
+        return new PixelRect(right ? game.Right - margin - (int)w : game.X + margin, (int)y, Math.Max(1, (int)w), Math.Max(1, (int)h));
+    }
+
     /// <summary>What automatic reading would lose behind the picture: the overlay is part of what a screen copy sees.</summary>
     public static (bool Name, bool Menu) Covers(PixelRect map, PixelRect game) =>
         (Overlap(map, NameText(game)), Overlap(map, Area.MenuButton.On(game)));

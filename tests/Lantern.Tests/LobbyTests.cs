@@ -356,4 +356,120 @@ public class LobbyTests
         await host.LeaveAsync();
         await Until(() => guest.Status == LobbyStatus.Closed);
     }
+
+    // ---------------------------------------------------------------- a shared 1v1
+
+    private static DuelState Clock(bool running = false, long elapsed = 0, int score = 0, string a = "Ana") =>
+        new() { Running = running, Elapsed = elapsed, Times = [0, 0], Done = [false, false], Score = [score, 0], NameA = a, NameB = "Ben" };
+
+    [Fact]
+    public void A_shared_1v1_reaches_everyone_whoever_changes_it()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben"), cy = Enter(room, invite, "Cy");
+        var heard = 0;
+        cy.Lobby.DuelChanged += () => heard++;
+        Pass(20, host, ben, cy);
+        Assert.Null(cy.Lobby.Duel);
+        ben.Lobby.Share(Clock(running: true, elapsed: 500));
+        Assert.All([host, cy], f => Assert.Equal((true, 500, "Ben"), (f.Lobby.Duel!.Value.State.Running, f.Lobby.Duel.Value.State.Elapsed, f.Lobby.Duel.Value.By)));
+        Pass(3, host, ben, cy);
+        Assert.Equal(3500, cy.Lobby.Duel!.Value.State.Elapsed);
+        host.Lobby.Share(Clock(score: 1));
+        Assert.All([ben, cy], f => Assert.Equal((1, "Ana"), (f.Lobby.Duel!.Value.State.Score[0], f.Lobby.Duel.Value.By)));
+        Assert.Equal(2, heard);
+        Assert.All(room.Sent, t => Assert.DoesNotContain("Ana", t));
+    }
+
+    [Fact]
+    public void Who_comes_later_sees_the_running_clock()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        ben.Lobby.Share(Clock(running: true));
+        Pass(60, host, ben);
+        var cy = Enter(room, invite, "Cy");
+        Pass(2, host, ben, cy);
+        Assert.InRange(cy.Lobby.Duel!.Value.State.Elapsed, 60_000, 62_000);
+        Assert.Equal("Ben", cy.Lobby.Duel.Value.By);
+    }
+
+    [Fact]
+    public void What_was_missed_without_a_connection_is_made_up_for()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        host.Lobby.Share(Clock(score: 1));
+        ben.Wire.Set(false);
+        host.Lobby.Share(Clock(score: 2));
+        host.Lobby.Share(Clock(score: 3));
+        Pass(5, host, ben);
+        Assert.Equal(1, ben.Lobby.Duel!.Value.State.Score[0]);
+        ben.Wire.Set(true);
+        Pass(10, host, ben);
+        Assert.Equal(3, ben.Lobby.Duel!.Value.State.Score[0]);
+
+        room.Refuse = true;                                                  // and the relay takes nothing for a while
+        ben.Lobby.Share(Clock(running: true, score: 4));
+        room.Refuse = false;
+        Pass(25, host, ben);
+        Assert.Equal(4, host.Lobby.Duel!.Value.State.Score[0]);
+        Assert.InRange(host.Lobby.Duel!.Value.State.Elapsed, 24_000, 26_000);  // the clock went on while the message waited
+    }
+
+    [Fact]
+    public void Two_keys_at_the_same_moment_end_the_same_for_all()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben"), cy = Enter(room, invite, "Cy");
+        Pass(20, host, ben, cy);
+        room.Refuse = true;                                                  // both are on their way before either arrives
+        host.Lobby.Share(Clock(score: 5));
+        ben.Lobby.Share(Clock(score: 6));
+        room.Refuse = false;
+        Pass(60, host, ben, cy);
+        Assert.Single(new[] { host, ben, cy }.Select(f => f.Lobby.Duel!.Value.State.Score[0]).Distinct());
+    }
+
+    [Fact]
+    public void Nobody_outside_the_lobby_and_nothing_broken_changes_the_1v1()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        host.Lobby.Share(Clock(score: 1));
+        host.Lobby.Remove(host.Lobby.Players.Single(p => p.Name == "Ben").Id);
+        ben.Lobby.Share(Clock(score: 9));
+        Pass(30, host, ben);
+        Assert.Equal(1, host.Lobby.Duel!.Value.State.Score[0]);
+        var id = host.Lobby.Players[0].Id;
+        foreach (var note in new[]
+                 {
+                     """{"t":"duel","f":"0123456789abcdef","v":9,"o":"0123456789abcdef","d":{"c":[0,0],"d":[false,false],"s":[7,0]}}""",
+                     """{"t":"duel","f":"0123456789abcdef"}""", """{"t":"duel","f":"0123456789abcdef","d":{"c":null}}""", """{"t":"duel","f":"0123456789abcdef","d":7}""",
+                 })
+            room.Say(invite.Seal(note));
+        Assert.Equal(1, host.Lobby.Duel!.Value.State.Score[0]);
+
+        var cy = Enter(room, invite, "Cy");
+        Pass(20, host, cy);
+        foreach (var d in new[] { """{"c":[0,0],"d":[false,false],"s":[700,0]}""", """{"c":[0],"d":[false,false],"s":[7,0]}""", """{"t":5,"c":[0,0],"d":[false,false],"s":[7,0]}""" })
+            room.Say(invite.Seal($$"""{"t":"duel","f":"{{id}}","v":99,"o":"{{id}}","d":{{d}}}"""));
+        Assert.Equal(1, cy.Lobby.Duel!.Value.State.Score[0]);
+        cy.Lobby.Share(Clock(a: "Zed\u0007 <b>"));
+        Assert.Equal("Zed b", host.Lobby.Duel!.Value.State.NameA);
+    }
+
+    [Fact]
+    public void The_longest_1v1_still_fits_into_one_message()
+    {
+        var (room, invite) = (new Room(), Invite.Create());
+        Friend host = Enter(room, invite, "Ana", host: true), ben = Enter(room, invite, "Ben");
+        Pass(20, host, ben);
+        host.Lobby.Share(new() { Running = true, Elapsed = 5_998_999, Times = [5_998_999, 0], Done = [false, true], Score = [99, 99], Rounds = [.. Enumerable.Repeat(5_998_999L, 60)], NameA = new string('W', 20), NameB = new string('ж', 20) });
+        Assert.Equal(60, ben.Lobby.Duel!.Value.State.Rounds.Length);
+        Assert.InRange(room.Sent[^1].Length, 1, 4000);
+    }
 }

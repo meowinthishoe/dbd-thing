@@ -175,8 +175,8 @@ internal sealed class DuelBoard : Viewbox
         for (var p = 0; p < 2; p++)
         {
             var name = p == 0 ? nameA : nameB;
-            _names[p].Text = name.Length > 0 ? name : $"Player {p + 1}";
-            _names[p].Foreground = !duel.Finished && duel.Turn == p ? Look.Amber : Brushes.LightGray;       // whose run it is
+            _names[p].Text = duel.Winner == p ? Duel.Name(name, p) + " wins" : Duel.Name(name, p);
+            _names[p].Foreground = duel.Winner == p ? Look.Good : !duel.Finished && duel.Turn == p ? Look.Amber : Brushes.LightGray;       // whose run it is
             _times[p].Text = Duel.Text(duel.Time(p));
             _times[p].Foreground = duel.Ahead(p) ? Look.Good : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
         }
@@ -193,6 +193,81 @@ internal sealed class DuelOverlay : OverlayWindow
         Title = "Lantern 1v1";
         Content = Board;
     }
+}
+
+/// <summary>The clocks in an ordinary window: programs for streaming can pick it, which they cannot do with the see-through one.</summary>
+internal sealed class DuelWindow : Window
+{
+    private readonly WindowSpot? _left;
+
+    public DuelBoard Board { get; } = new();
+    public event Action<WindowSpot>? Moved;
+
+    public DuelWindow(WindowSpot? left)
+    {
+        _left = left;
+        Title = "Lantern 1v1 clocks";
+        Width = 700; Height = 160;
+        ShowActivated = false;
+        Background = Look.Ground;
+        Icon = Look.Icon;
+        Content = Board;
+        LocationChanged += (_, _) => Tell();
+        SizeChanged += (_, _) => Tell();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        Spots.Return(this, _left);
+    }
+
+    private void Tell() { if (WindowState == WindowState.Normal && Spots.Of(this) is { } spot) Moved?.Invoke(spot); }
+}
+
+/// <summary>The countdowns that run, one below the other. The free rows stay empty, so that none of them jumps.</summary>
+internal sealed class TimersOverlay : OverlayWindow
+{
+    private const double Wide = 190, Tall = 40;
+    public const double Aspect = Wide / (Timers.Count * Tall);
+
+    private readonly Border[] _rows = new Border[Timers.Count];
+    private readonly TextBlock[] _names = new TextBlock[Timers.Count], _left = new TextBlock[Timers.Count];
+
+    public TimersOverlay()
+    {
+        Title = "Lantern timers";
+        var all = new StackPanel { Width = Wide };
+        for (var i = 0; i < Timers.Count; i++)
+        {
+            _names[i] = new TextBlock { FontSize = 15, Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            _left[i] = new TextBlock { FontSize = 23, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+            var row = new DockPanel { Margin = new Thickness(10, 0, 10, 0) };
+            DockPanel.SetDock(_left[i], Dock.Right);
+            row.Children.Add(_left[i]);
+            row.Children.Add(_names[i]);
+            _rows[i] = new Border { Height = Tall - 4, Margin = new Thickness(0, 0, 0, 4), Background = new SolidColorBrush(Color.FromArgb(200, 16, 18, 22)), CornerRadius = new CornerRadius(6), Child = row };
+            all.Children.Add(_rows[i]);
+        }
+        Content = new Viewbox { Stretch = Stretch.Uniform, Child = all };
+    }
+
+    /// <param name="all">Also those that do not run, to try size and place.</param>
+    public void Show(Timers timers, IReadOnlyList<TimerSetup> setup, bool right, bool all)
+    {
+        ((Viewbox)Content).HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        for (var i = 0; i < Timers.Count; i++)
+        {
+            var left = timers.Left(i) ?? (all ? TimeSpan.FromSeconds(setup[i].Seconds) : null);
+            _rows[i].Visibility = left is null ? Visibility.Hidden : Visibility.Visible;
+            if (left is not { } t) continue;
+            _names[i].Text = TimerName(setup[i], i);
+            _left[i].Text = Timers.Text(t);
+            _left[i].Foreground = t == TimeSpan.Zero ? Look.Good : t.TotalSeconds <= 5 ? Look.Amber : Brushes.White;
+        }
+    }
+
+    public static string TimerName(TimerSetup t, int i) => t.Name.Length > 0 ? t.Name : $"Timer {i + 1}";
 }
 
 /// <summary>The map in a normal window, for a second screen: then nothing at all is drawn over the game.</summary>

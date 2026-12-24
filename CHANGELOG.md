@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.16.0 - 2026-12-24
+
+- New: share a 1v1 with your lobby. Both players see the same names, clocks and score, both can use their keys, and friends can watch. Everybody who takes part needs this version.
+- New: 1v1 matches can go to a number of rounds, like first to 3. The 1v1 page lists every round, and "Copy result" copies the score with all times.
+- New: F4 takes back the last key of a 1v1. A clock you stopped by mistake goes on as if it had never stood still. If you use F4 in the game, pick another key on the 1v1 page.
+- New: the 1v1 clocks in an ordinary window, for OBS and other programs for streaming.
+- New: quick phrases on the Home page. One click copies a phrase in the language of the last message. Each one is translated only once per language.
+- New: three timers with their own keys, F5 to F7. You choose name, time and key. They are off until you switch them on.
+- New: Lantern can learn the words of a game that is not in English. On the Settings page, click a line it has read and say which map or button it is.
+- New: "Copy problem report" on the Settings page, for when something does not work. It is only copied, never sent.
+
 ## 0.15.1 - 2026-12-23
 
 - Updates: Lantern now also looks for a new version when you open it while it is still running next to the clock. Before, that could take up to a day.

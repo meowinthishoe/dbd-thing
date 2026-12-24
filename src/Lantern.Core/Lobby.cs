@@ -20,7 +20,8 @@ public sealed record LobbyPlayer(string Id, string Name, bool IsHost, bool IsMe)
 
 /// <summary>
 /// Up to four players see the same map. Whoever makes the lobby runs it: their Lantern keeps the list of players and the
-/// current map, everyone else follows it. All that is ever sent is a name chosen for the lobby, a random id and a map id.
+/// current map, everyone else follows it. All that is ever sent is a name chosen for the lobby, a random id and a map id,
+/// and for a 1v1 that somebody shares its times, score and the names of its two players.
 /// Anything received is checked: unknown maps, long names and foreign or broken messages are dropped.
 /// </summary>
 public sealed class Lobby : IDisposable
@@ -52,7 +53,7 @@ public sealed class Lobby : IDisposable
 
     private sealed class Note
     {
-        [JsonPropertyName("t")] public string Kind { get; set; } = "";          // hello, bye, pick, state, end
+        [JsonPropertyName("t")] public string Kind { get; set; } = "";          // hello, bye, pick, state, end, duel
         [JsonPropertyName("f")] public string From { get; set; } = "";
         [JsonPropertyName("n")] public string? Name { get; set; }
         [JsonPropertyName("m")] public string? Map { get; set; }
@@ -61,6 +62,9 @@ public sealed class Lobby : IDisposable
         [JsonPropertyName("s")] public long Sequence { get; set; }
         [JsonPropertyName("p")] public string[][]? Players { get; set; }        // [id, name], the host first
         [JsonPropertyName("x")] public string[]? Refused { get; set; }
+        [JsonPropertyName("d")] public DuelState? Duel { get; set; }
+        [JsonPropertyName("v")] public long Version { get; set; }               // of the 1v1
+        [JsonPropertyName("o")] public string? Owner { get; set; }              // who made that version
     }
 
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
@@ -75,6 +79,8 @@ public sealed class Lobby : IDisposable
     public event Action? Changed;
     /// <summary>Another player's map, and the name of who picked it.</summary>
     public event Action<MapInfo, string>? MapPicked;
+    /// <summary>Another player changed the shared 1v1.</summary>
+    public event Action? DuelChanged;
 
     public Lobby(Invite invite, string name, bool host, ILobbyWire wire, Func<DateTime>? now = null)
     {
@@ -117,6 +123,51 @@ public sealed class Lobby : IDisposable
             else _pickDue = map.Id;
         }
         _ = Flush();
+    }
+
+    // ---- a shared 1v1: whoever pressed a key last is right, and whoever knows of something newer tells the others
+
+    private DuelState? _duel;
+    private long _duelVersion;
+    private string _duelOwner = "";
+    private DateTime _duelAt;                              // when the clock showed what the state says
+    private bool _duelDue;
+
+    /// <summary>The 1v1 somebody shares here, with the running clock as it is now, and who changed it last.</summary>
+    public (DuelState State, string By)? Duel
+    {
+        get
+        {
+            lock (_lock) return _duel is null ? null : (Aged(), _members.Find(m => m.Id == _duelOwner)?.Name ?? "");
+        }
+    }
+
+    /// <summary>This player shares a 1v1, or changed the one that is shared.</summary>
+    public void Share(DuelState state)
+    {
+        lock (_lock)
+        {
+            if (!state.IsSound || Status is LobbyStatus.Full or LobbyStatus.Removed or LobbyStatus.Closed) return;
+            (_duel, _duelOwner, _duelAt, _duelDue) = (state, _me, _now(), true);
+            _duelVersion++;
+        }
+        _ = Flush();
+    }
+
+    /// <summary>A message may wait before it is sent, and somebody may come later: the clock went on meanwhile.</summary>
+    private DuelState Aged() => !_duel!.Running ? _duel
+        : _duel with { Elapsed = Math.Clamp(_duel.Elapsed + (long)(_now() - _duelAt).TotalMilliseconds, 0, (long)Core.Duel.Longest.TotalMilliseconds) };
+
+    private bool HearDuel(Note note)
+    {
+        if (note.Duel is not { IsSound: true } state || note.Owner is not { Length: 16 } owner || note.Version is < 1 or > 1_000_000) return false;
+        if (_members.Find(m => m.Id == note.From) is not { } member) return false;
+        member.Seen = IsHost ? _now() : member.Seen;
+        var order = note.Version != _duelVersion ? note.Version.CompareTo(_duelVersion) : string.CompareOrdinal(owner, _duelOwner);
+        if (order < 0) _duelDue = true;                    // they missed something
+        if (order <= 0) return false;
+        (_duel, _duelVersion, _duelOwner, _duelAt, _duelDue) = (state with { NameA = CleanName(state.NameA), NameB = CleanName(state.NameB) }, note.Version, owner, _now(), false);
+        return true;
     }
 
     /// <summary>Host: the match is over, so the next map counts as new even if it is the same one. Nobody's picture is hidden by this.</summary>
@@ -210,13 +261,17 @@ public sealed class Lobby : IDisposable
         if (note?.From is not { Length: 16 } || note.From == _me) return;
 
         (MapInfo Map, string By)? picked = null;
+        var duel = false;
         lock (_lock)
         {
             if (_disposed || _leaving) return;                // an update sent because this player leaves must not bring them back
-            if (IsHost) picked = HostHears(note); else picked = GuestHears(note);
+            if (note.Kind == "duel") duel = HearDuel(note);
+            else if (IsHost) picked = HostHears(note);
+            else picked = GuestHears(note);
         }
         Changed?.Invoke();
         if (picked is { } p) MapPicked?.Invoke(p.Map, p.By);
+        if (duel) DuelChanged?.Invoke();
         _ = Flush();
     }
 
@@ -231,6 +286,7 @@ public sealed class Lobby : IDisposable
                 else if (_members.Count < MaxPlayers) _members.Add(new Member { Id = note.From, Name = NameOf(note.Name), Seen = _now() });
                 else { _full.Remove(note.From); _full.Add(note.From); if (_full.Count > 8) _full.RemoveAt(0); }
                 _stateDue = true;
+                _duelDue |= _duel is not null;             // after the players, or they would not know who it comes from
                 return null;
             case "bye" when member is not null:
                 _members.Remove(member);
@@ -318,6 +374,7 @@ public sealed class Lobby : IDisposable
                     };
                     _stateDue = false;
                 }
+                else if (_duelDue && Status == LobbyStatus.In) { note = new Note { Kind = "duel", From = _me, Duel = Aged(), Version = _duelVersion, Owner = _duelOwner }; _duelDue = false; }
                 else return;
                 _tokens--;
                 _sending = true;
@@ -331,6 +388,7 @@ public sealed class Lobby : IDisposable
                 {
                     if (note.Kind == "hello") { _helloDue = true; _asked = null; }
                     else if (note.Kind == "pick") _pickDue ??= note.Map;
+                    else if (note.Kind == "duel") _duelDue = true;
                     else _stateDue = true;
                     _notBefore = _now() + TimeSpan.FromSeconds(20);
                 }

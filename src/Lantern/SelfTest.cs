@@ -85,13 +85,14 @@ internal static class SelfTest
             var sent = Shot.Take(new PixelRect(0, 0, 520, 200)) ?? throw new InvalidOperationException("no picture of the screen");
             main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0, 0));
             Need(main.PictureCard.IsVisible && main.PictureView.Source is not null, "last picture sent");
-            string[] names = ["home", "maps", "lobby", "chat", "1v1", "settings", "safety", "updates"];
+            string[] names = ["home", "maps", "lobby", "chat", "1v1", "timers", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
                 main.ShowPage(i);
                 await Task.Delay(500);
                 Save(main.Root, Path.Combine(folder, names[i] + ".png"));
+                if (main.Pages.Children[i] is ScrollViewer { Content: FrameworkElement all }) Save(all, Path.Combine(folder, names[i] + "-all.png"));
             }
             Need(main.ChangeList.Items.Count > 0, "changelog");
             main.Search.Text = "ranc";
@@ -160,6 +161,7 @@ internal static class SelfTest
             await Match("DEAD SANDS", "FORSAKEN BONEYARD", "dead-sands", list, "main menu");
             button.Text = "READY";
             await Match("RANCID ABATTOIR", "COLDWIND FARM", "rancid-abattoir", button, "lobby");
+            await Taught();
             main.Engine.PickMap(MapCatalog.ById("coal-tower")!);
             await Task.Delay(9500);
             Need(main.Engine.CurrentMap is not null && Overlay() is not { IsVisible: true }, "a map picked in the lobby waits for the match");
@@ -170,6 +172,29 @@ internal static class SelfTest
             await Chat();
             button.Visibility = Visibility.Collapsed;
             return "recognised, shown, hidden after the match, in the main menu and in the lobby";
+
+            // a game in another language: its words are read, taught, and work from then on
+            async Task Taught()
+            {
+                var engine = main.Engine;
+                (button.Visibility, button.Text) = (Visibility.Collapsed, "BEREIT");
+                (name.Text, realm.Text, banner.Visibility) = ("KOHLETURM", "DAS ANWESEN", Visibility.Visible);
+                await Until(() => engine.RecentLines.Any(l => NameText.Key(l) == "KOHLETURM"), 15, "not read: " + string.Join(" | ", engine.RecentLines));
+                Need(engine.CurrentMap is null, "known without being taught");
+                main.ShowPage(6);
+                Need(main.ReadList.Items.Cast<string>().Any(l => NameText.Key(l) == "KOHLETURM"), "not offered");
+                main.Teach("Kohleturm", "coal-tower");
+                main.Teach("Bereit", TaughtWord.Button);
+                Need(main.WordList.Items.Count == 2 && !main.ReadList.Items.Cast<string>().Any(l => NameText.Key(l) == "KOHLETURM"), "not remembered: " + main.TeachNote.Text);
+                await Task.Delay(300);
+                Save((FrameworkElement)main.SettingsPage.Content, Path.Combine(folder, "settings-taught.png"));
+                main.ShowPage(0);
+                banner.Visibility = Visibility.Collapsed;
+                await Match("KOHLETURM II", "DAS ANWESEN", "coal-tower-ii", button, "lobby in another language");
+                engine.Settings.GameWords.Clear();
+                engine.WordsChanged();
+                button.Text = "READY";
+            }
 
             // the chat is looked at like in the game, but the pause before the next picture is an hour: nothing can be sent
             async Task Chat()
@@ -265,6 +290,83 @@ internal static class SelfTest
             Switch(on: false);
             Need(Clocks() is null && keys.All(Free), "switched off, and yet there");
             return "shown, counted, gone; while a clock runs: " + cost;
+        });
+
+        await Check("1v1 with the lobby", async () =>
+        {
+            var engine = main.Engine;
+            var (room, invite) = (new List<Wire>(), Invite.Create());
+            engine.EnterLobby(invite, host: true, new Wire(room));
+            using var friend = new Lobby(invite, "Ben", host: false, new Wire(room));
+            friend.Start();
+            await Until(() => engine.Lobby!.Players.Count == 2 && friend.Status == LobbyStatus.In, 5, "the friend is not in the lobby");
+            main.ShowPage(4);
+            main.DuelShareClicked(main, new RoutedEventArgs());
+            await Until(() => friend.Duel is not null, 5, "not shared");
+            Need(engine is { DuelShared: true, Settings.DuelOn: true } && friend.Duel!.Value.State is { NameA.Length: > 0, NameB: "Ben" }, "names: " + friend.Duel);
+            engine.ChangeDuel(d => d.Reset());
+            var theirs = new Duel();
+            await Until(() => friend.Duel!.Value.State.Score.Sum() == 0, 10, "not cleared");
+            theirs.Take(friend.Duel!.Value.State);
+            theirs.StartOrStop();
+            friend.Share(theirs.State("Ana", "Ben"));
+            await Until(() => engine.Duel.Running, 5, "their key does nothing here");
+            await Task.Delay(2500);
+            Need(main.DuelNameABox.Text == "Ana" && (string)main.DuelStartButton.Content == "Stop", "not shown on the page");
+            engine.ChangeDuel(d => d.StartOrStop());
+            await Until(() => friend.Duel!.Value.State is { Running: false, Turn: 1 }, 10, "my key does nothing there");
+            engine.ToggleDuelWindow();
+            var window = Application.Current.Windows.OfType<DuelWindow>().Single();
+            await Task.Delay(400);
+            Save((FrameworkElement)window.Content, Path.Combine(folder, "1v1-window.png"));
+            Save((FrameworkElement)main.DuelPage.Content, Path.Combine(folder, "1v1-shared.png"));
+            engine.LeaveLobby();
+            Need(!engine.DuelShared && (string)main.DuelShareButton.Content == "Go to the lobby", "still shared without a lobby");
+            main.DuelOnBox.IsChecked = false;
+            main.DuelClicked(main, new RoutedEventArgs());
+            Need(!Application.Current.Windows.OfType<DuelWindow>().Any(), "its window stays");
+            main.ShowPage(0);
+            return "keys work both ways";
+        });
+
+        await Check("timers", async () =>
+        {
+            var engine = main.Engine;
+            TimersOverlay? Shown() => Application.Current.Windows.OfType<TimersOverlay>().FirstOrDefault(w => w.IsVisible);
+            engine.ToggleTimer(0);
+            Need(engine.TimerLeft(0) is null && Shown() is null, "off, and yet there");
+            main.TimersOnBox.IsChecked = true;
+            main.TimersClicked(main, new RoutedEventArgs());
+            Need(Shown() is not null, "not shown for a try");
+            (engine.Settings.Timers[0].Name, engine.Settings.Timers[1].Seconds) = ("Basement", 2);
+            engine.ToggleTimer(0);
+            engine.ToggleTimer(1);
+            await Task.Delay(1200);
+            Need(Shown() is not null && engine.TimerLeft(0) < TimeSpan.FromSeconds(59.5), "does not run");
+            File.WriteAllBytes(Path.Combine(folder, "timers-overlay.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            engine.ToggleTimer(0);
+            await Until(() => Shown() is null, 8, "stays although none runs");
+            main.TimersOnBox.IsChecked = false;
+            main.TimersClicked(main, new RoutedEventArgs());
+            return "shown while they run";
+        });
+
+        await Check("quick phrases and problem report", async () =>
+        {
+            var s = main.Engine.Settings;
+            var phrase = s.Phrases![0];
+            phrase.Keep("Polish", s.Language, new Reply("dobra gra", "good game"));
+            main.ReplyLanguageBox.SelectedItem = "Polish";
+            await main.SayPhrase(phrase);
+            Need(Clipboard.GetText() == "dobra gra" && main.ReplyBox.Text == phrase.Text, "phrase: " + main.ReplyNote.Text);
+            s.GeminiKey = Vault.Lock("a-very-secret-key");
+            main.ReportClicked(main, new RoutedEventArgs());
+            s.GeminiKey = "";
+            var report = Clipboard.GetText();
+            File.WriteAllText(Path.Combine(folder, "report.txt"), report);
+            Need(report.Contains("Lantern: ", StringComparison.Ordinal) && report.Contains("key saved", StringComparison.Ordinal) && !report.Contains("a-very-secret-key", StringComparison.Ordinal), report);
+            Need(!report.Contains(Environment.UserName, StringComparison.OrdinalIgnoreCase), "the user's name is in it");
+            return "copied";
         });
 
         await Check("reply", async () =>
@@ -425,6 +527,16 @@ internal static class SelfTest
             File.WriteAllText(Path.Combine(folder, "result.json"), JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
             return good;
         }
+    }
+
+    /// <summary>A relay in this program. Like the real one it hands every text to everybody, the sender included.</summary>
+    private sealed class Wire(List<Wire> room) : ILobbyWire
+    {
+        public event Action<string>? Received;
+        public event Action<bool>? Connected;
+        public void Start() { room.Add(this); Connected?.Invoke(true); }
+        public async Task<bool> SendAsync(string text) { await Task.Yield(); foreach (var w in room.ToArray()) w.Received?.Invoke(text); return true; }
+        public void Dispose() => room.Remove(this);
     }
 
     private static string Memory()

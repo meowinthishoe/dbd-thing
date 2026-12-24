@@ -117,6 +117,111 @@ public class DuelTests
     }
 
     [Fact]
+    public void So_many_rounds_win_the_match_and_the_next_key_begins_another()
+    {
+        _duel.FirstTo = 2;
+        Run(5); Run(1);
+        Assert.Null(_duel.Winner);
+        Run(5); Run(5);                                         // nobody's round
+        Run(1); Run(5);
+        Run(9); Run(5);
+        Assert.Equal((0, (2, 1), 4), (_duel.Winner, Score, _duel.Rounds.Count));
+        Assert.Equal([0, null, 1, 0], _duel.Rounds.Select(r => r.Winner));
+        _duel.StartOrStop();
+        Assert.Equal((null, true, (0, 0), 0), (_duel.Winner, _duel.Running, Score, _duel.Rounds.Count));
+        _duel.Undo();                                           // pressed by mistake: the result is back
+        Assert.Equal((0, (2, 1), 4), (_duel.Winner, Score, _duel.Rounds.Count));
+        _duel.Switch();
+        Assert.Equal((1, (0, 0)), (_duel.Turn, Score));
+    }
+
+    [Fact]
+    public void A_clock_stopped_by_mistake_goes_on_as_if_it_never_stood_still()
+    {
+        Run(10);
+        _now += TimeSpan.FromSeconds(3);
+        _duel.Undo();
+        _now += TimeSpan.FromSeconds(2);
+        Assert.Equal((0, true, TimeSpan.FromSeconds(15)), (_duel.Turn, _duel.Running, _duel.Time(0)));
+        _duel.StartOrStop();
+        Run(1);
+        Assert.Equal((1, 0), Score);
+        _duel.Undo();
+        Assert.Equal((0, 0), Score);
+        while (_duel.CanUndo) _duel.Undo();
+        _duel.Undo();
+        Assert.Equal((0, false, TimeSpan.Zero), (_duel.Turn, _duel.Running, _duel.Time(0)));
+    }
+
+    [Fact]
+    public void The_result_can_be_copied()
+    {
+        Run(41.5); Run(60);
+        Run(75.25); Run(3);
+        Assert.Equal("Ana 1 : 1 Player 2\n1.  0:41.50 - 1:00.00\n2.  1:15.25 - 0:03.00", _duel.Result("Ana", ""));
+        for (var i = 0; i < 40; i++) { Run(2); Run(1); }
+        Assert.Equal(Duel.MostRounds, _duel.Rounds.Count);
+        Assert.True(_duel.State("", "").IsSound);
+    }
+
+    [Fact]
+    public void The_other_player_sees_the_same()
+    {
+        var there = new Duel(() => _now);
+        _duel.FirstTo = 3;
+        Run(12.5);
+        there.Take(_duel.State("Ana", "Ben"));
+        Assert.Equal((1, 3, TimeSpan.FromSeconds(12.5)), (there.Turn, there.FirstTo, there.Time(0)));
+        _now += TimeSpan.FromSeconds(5);
+        there.StartOrStop();                                    // the other one runs, and their PC measures
+        var started = there.State("Ana", "Ben");
+        _now += TimeSpan.FromSeconds(1);                        // on its way
+        _duel.Take(started);
+        _now += TimeSpan.FromSeconds(20);
+        Assert.Equal(TimeSpan.FromSeconds(20), _duel.Time(1));  // a little behind
+        _duel.Correct(0, 1);
+        there.Take(_duel.State("Ana", "Ben"));                  // news about the score does not move the clock that counts
+        Assert.Equal((TimeSpan.FromSeconds(21), 1), (there.Time(1), there.Score(0)));
+        there.StartOrStop();
+        _duel.Take(there.State("Ana", "Ben"));
+        Assert.Equal((TimeSpan.FromSeconds(21), 1, 1), (_duel.Time(1), _duel.Score(0), _duel.Score(1)));
+    }
+
+    [Fact]
+    public void Both_pressing_at_the_end_of_a_run_stops_it_once()
+    {
+        var there = new Duel(() => _now);
+        _duel.StartOrStop();
+        there.Take(_duel.State("", ""));
+        _now += TimeSpan.FromSeconds(30);
+        _duel.StartOrStop();
+        there.Take(_duel.State("", ""));
+        _now += TimeSpan.FromSeconds(0.4);
+        there.StartOrStop();
+        Assert.False(there.Running);
+        _now += TimeSpan.FromSeconds(5);
+        there.StartOrStop();
+        Assert.True(there.Running);
+    }
+
+    [Fact]
+    public void A_state_that_makes_no_sense_is_not_used()
+    {
+        var good = _duel.State("", "");
+        Assert.True(good.IsSound);
+        foreach (var bad in new[]
+                 {
+                     good with { Turn = 2 }, good with { Times = [1] }, good with { Times = null! }, good with { Times = [-1, 0] }, good with { Score = [0, 100] }, good with { Done = [] },
+                     good with { Rounds = [1] }, good with { Rounds = new long[62] }, good with { Elapsed = long.MaxValue }, good with { FirstTo = 99 }, good with { NameA = null! },
+                     good with { Running = true, Done = [true, false] },
+                 })
+            Assert.False(bad.IsSound);
+        Run(3);
+        _duel.Take(good with { Turn = 7 });
+        Assert.Equal(TimeSpan.FromSeconds(3), _duel.Time(0));
+    }
+
+    [Fact]
     public void Its_keys_never_take_one_that_is_used_already()
     {
         var s = new Settings { MapKeys = "F1", DuelSwitchKeys = "F2", DuelClearKeys = "F2", DuelSize = 900, DuelPlace = "Moon", DuelNameA = "a\nb" }.Checked();
