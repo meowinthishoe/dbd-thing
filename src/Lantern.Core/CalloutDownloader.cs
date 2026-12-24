@@ -6,7 +6,7 @@ namespace Lantern.Core;
 public sealed record DownloadResult(int Saved, IReadOnlyList<string> Failed, IReadOnlyList<MapInfo> NewMaps);
 
 /// <summary>
-/// Fetches the clock pictures (classic and dark) from https://hens333.com/callouts/, and later only what is new or was
+/// Fetches the clock pictures (classic, dark, and dark without numbers) from https://hens333.com/callouts/, and later only what is new or was
 /// redrawn. Maps this version of Lantern does not know yet are learned from the page. The pictures belong to their
 /// makers (Lethia and diesermerlin). They go straight from that site to this PC and are not part of this program or
 /// its repository.
@@ -100,6 +100,6 @@ public sealed partial class CalloutDownloader(HttpClient http, CalloutLibrary li
     [GeneratedRegex("\\ssrc=\"(?<path>/_astro/(?<name>[a-z0-9-]{3,60})\\.[A-Za-z0-9_-]{1,60}\\.webp)\"")]
     private static partial Regex Source();
 
-    [GeneratedRegex("\\sdata-style=\"(classic|dark)\"")]
+    [GeneratedRegex("\\sdata-style=\"(classic|dark|empty)\"")]
     private static partial Regex Style();
 }

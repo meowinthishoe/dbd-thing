@@ -4,6 +4,12 @@ namespace Lantern.Core;
 /// <param name="Aliases">Other names for the same map: short names used on callout pictures and sites.</param>
 public sealed record MapInfo(string Id, string Name, string Realm, int Variant, string[] Aliases)
 {
+    /// <summary>
+    /// The numbered layouts left normal matches with patch 8.6.0 and are only in custom games since then. The callouts
+    /// page marks exactly these.
+    /// </summary>
+    public bool CustomOnly => Variant > 1;
+
     public override string ToString() => Name;
 }
 

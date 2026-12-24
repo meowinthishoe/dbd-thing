@@ -7,7 +7,7 @@ public sealed class Settings
 {
     // Maps
     public bool AutoMap { get; set; } = true;
-    public string MapStyle { get; set; } = "classic";          // classic | dark
+    public string MapStyle { get; set; } = "classic";          // classic | dark | empty (dark without numbers)
     public bool MapInWindow { get; set; }                      // a normal window instead of one over the game
     public int MapX { get; set; } = 100;                       // place in the free room: 0 left, 100 right
     public int MapY { get; set; }                              // 0 top, 100 bottom
@@ -16,11 +16,16 @@ public sealed class Settings
     public int MapSize { get; set; } = 38;                     // percent of the game's height
     public int MapOpacity { get; set; } = 90;
     public bool HideInMenus { get; set; } = true;
+    public bool HideOldLayouts { get; set; }                   // leaves the ones that are only in custom games out of the list and the search
 
     public string SeenVersion { get; set; } = "";              // whose changes were shown
     public bool LookForUpdates { get; set; } = true;           // only looks; installing always takes a click
 
     public bool LookForMaps { get; set; } = true;              // once a day: new or redrawn clocks
+
+    public bool NewsOn { get; set; }                           // the shrine and the events: asks one more site, so only when wanted
+
+    public List<Profile> Profiles { get; set; } = [];
 
     // Window
     public bool CloseToTray { get; set; }                      // closing keeps Lantern running as an icon by the clock
@@ -52,6 +57,7 @@ public sealed class Settings
     public string DuelClearKeys { get; set; } = "F3";
     public string DuelUndoKeys { get; set; } = "F4";
     public int DuelFirstTo { get; set; }                       // so many rounds win; 0 plays on without an end
+    public List<string>? DrawPool { get; set; }                // ids of the maps to draw from; null for all that are in normal matches
     public WindowSpot? DuelSpot { get; set; }                  // of its window for streaming
 
     // Timers
@@ -133,7 +139,7 @@ public sealed class Settings
     /// <summary>A hand-edited or damaged file must not lead to strange behaviour.</summary>
     public Settings Checked()
     {
-        if (MapStyle is not ("classic" or "dark")) MapStyle = "classic";
+        if (!CalloutLibrary.Styles.Contains(MapStyle)) MapStyle = "classic";
         MapX = Math.Clamp(MapX, 0, 100);
         MapY = Math.Clamp(MapY, 0, 100);
         MapRotation = (MapRotation % 360 + 360) % 360;
@@ -148,6 +154,8 @@ public sealed class Settings
         ChatTextSize = Math.Clamp(ChatTextSize, 10, 40);
         if (!ChatArea.IsUsable) ChatArea = default;
         SeenVersion ??= "";
+        Profiles = Profile.Checked(Profiles);
+        DrawPool = DrawPool?.OfType<string>().Distinct().Take(500).ToList();      // unknown ones may be maps Lantern has yet to learn again
         MapKeys = Shortcut.Parse(MapKeys)?.ToString() ?? UsualMapKeys;
         ChatKeys = Shortcut.Parse(ChatKeys)?.ToString() ?? UsualChatKeys;
         SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;

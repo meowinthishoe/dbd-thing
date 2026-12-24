@@ -7,7 +7,7 @@ public sealed record Callout(MapInfo Map, string Path, string Style, bool Exact)
 /// <param name="toPng">Decodes a PNG, JPEG, GIF or WebP and writes it anew as PNG; null when it is not a sound picture.</param>
 public sealed class CalloutLibrary(string folder, Func<byte[], byte[]?> toPng)
 {
-    public static readonly string[] Styles = ["classic", "dark"];
+    public static readonly string[] Styles = ["classic", "dark", "empty"];        // empty: the dark ones without the numbers of the clock
     private static readonly string[] ImportTypes = [".png", ".webp", ".jpg", ".jpeg", ".gif"];
     private const int MaxBytes = 20 * 1024 * 1024;
 
@@ -21,10 +21,10 @@ public sealed class CalloutLibrary(string folder, Func<byte[], byte[]?> toPng)
 
     public int Count(string style) => MapCatalog.All.Count(m => PathOf(style, m.Id) is not null);
 
-    /// <summary>The picture in the wanted style; then the other style; then the first layout of the same map.</summary>
+    /// <summary>The picture in the wanted style; then the one most like it; then the first layout of the same map.</summary>
     public Callout? Find(MapInfo map, string style)
     {
-        var styles = style == "dark" ? new[] { "dark", "classic" } : ["classic", "dark"];
+        string[] styles = style switch { "dark" => ["dark", "classic", "empty"], "empty" => ["empty", "dark", "classic"], _ => ["classic", "dark", "empty"] };
         foreach (var s in styles)
             if (PathOf(s, map.Id) is { } path) return new Callout(map, path, s, true);
         if (map.Variant > 1)

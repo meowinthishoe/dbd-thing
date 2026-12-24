@@ -2,7 +2,7 @@
 
 A small Windows helper for Dead by Daylight. It does five things:
 
-- **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the lobby or the main menu. All maps from [hens333.com/callouts](https://hens333.com/callouts/) (58 in December 2026), each in classic and dark. New maps are picked up from there once a day, or with **Check for new maps**.
+- **Callout maps.** Reads the map name when a match starts and shows the matching callout picture (the "clock") in a corner. It goes away when you are back in the lobby or the main menu. All maps from [hens333.com/callouts](https://hens333.com/callouts/) (58 in December 2026), each in classic, dark, and dark without numbers. New maps are picked up from there once a day, or with **Check for new maps**.
 - **Lobby.** Up to 4 friends see the same map. One person creates the lobby and sends the invite code; whoever finds or clicks the map first sets it for everyone.
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
 - **1v1 clocks.** Two clocks and a score at the top of the game, off until you switch them on. You start and stop them with a key; nothing is read from the game for it. In a lobby, both players can share them.
@@ -51,6 +51,8 @@ With three or four players the winner of a round stays, and the next in line tak
 
 **With a friend.** Create a lobby, then press **Share with the lobby** on the 1v1 page. Your friend joins the lobby and presses **Join the 1v1** there. From then on both see the same clocks and both can use their keys; others in the lobby can watch the same way. The PC on which a clock was started measures it, so the same player should also stop it: from the other PC the time is off by as long as the message takes. When both press at the end of a run, the second press within two seconds is ignored.
 
+**Map draw.** The players take turns to ban maps by a click, one person clicks for everybody, and **Draw a map** picks one of the rest. In a lobby everybody gets that map. Under **Maps to draw from** you choose which ones are in it; at first it is all maps of normal matches.
+
 ## Timers
 
 Three countdowns with a name, a time and a key of their own. The key starts a timer, and stops it when it runs. Lantern does not know what happens in the game: a timer only runs when you start it. If you like, a short sound plays when one runs out.
@@ -61,7 +63,7 @@ Lantern knows the map names and menus only in English. For another language, ope
 
 ## Is it safe?
 
-**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
+**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine and events if you switch those on, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
 
 **For your account.** Lantern never opens the game's process, reads its memory, changes its files, or reads or sends any input. It copies parts of the visible screen, like a screenshot, and draws its own window. The tests check this on the source and on the finished program, and no release is made if they fail.
 
@@ -72,7 +74,17 @@ Lantern knows the map names and menus only in English. For another language, ope
 
 **What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic, only the new lines and only when one shows up in it, and only while the bar you type in ("Enter text...") is on the screen: Lantern recognises it by its shape, also just below the marked box, and cuts it off first. Nothing is sent during a match, in the main menu or on other screens. A reply goes there as text, only when you press Enter or **Translate**. The Home page counts the requests of today and shows the last picture (kept in memory only), and the Safety page lists every connection. When the Gemini model you picked is busy, the same picture goes to a second Gemini model with the same key; if you pay for your key, that one can cost more. On Gemini's free plan Google may use what you send to improve its products.
 
+## Old layouts
+
+Layouts with a number, like Coal Tower II, are only in custom games since patch 8.6.0. The Maps page marks them, and **Hide the layouts that are only in custom games** takes them out of the list, the search and the map draw. If the game names one, Lantern still shows it.
+
+## Shrine and events
+
+**Show shrine and events** on the Home page lists the perks in the Shrine of Secrets and the events of this week. It is off at first. While it is on, Lantern asks dbd.tricky.lol, a fan site, about twice a day. Nothing about you or the game is sent.
+
 ## Settings
+
+**Profiles** on the Home page keep how Lantern is set up under a name: which parts are on, and their place, size and style. One click switches over. Keys, names, the lobby and the marked chat area stay as they are.
 
 On the **Settings** page you can let Lantern start with Windows (also hidden), keep it running as an icon next to the clock when you close the window, change the shortcuts, and choose the folders for the settings and the pictures.
 

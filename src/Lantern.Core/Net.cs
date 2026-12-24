@@ -35,6 +35,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
     public const string Claude = "api.anthropic.com";
     public const string Callouts = "hens333.com";
     public const string Relay = "ntfy.sh";
+    public const string News = "dbd.tricky.lol";
     public const string Releases = "api.github.com";
     public const string ReleaseFiles = "release-assets.githubusercontent.com";
 
@@ -44,6 +45,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
         [Claude] = "Translate chat (Claude)",
         [Callouts] = "Download callout maps",
         [Relay] = "Lobby (encrypted)",
+        [News] = "Shrine and events",
         [Releases] = "Look for an update",
         [ReleaseFiles] = "Download an update",
     };

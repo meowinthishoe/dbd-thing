@@ -25,6 +25,7 @@ public sealed class MapRow(MapInfo map, string? path, DateTime written) : INotif
     public DateTime Written => written;
     public string Name => map.Name;
     public string Realm => map.Realm;
+    public Visibility Custom => map.CustomOnly ? Visibility.Visible : Visibility.Collapsed;
     public BitmapSource? Picture { get; private set; }
     public bool Waits => path is not null && !_tried;
     public Visibility Missing => Picture is null && !Waits ? Visibility.Visible : Visibility.Collapsed;
@@ -47,6 +48,12 @@ public sealed class MapRow(MapInfo map, string? path, DateTime written) : INotif
 }
 
 public sealed record SetupRow(Brush Colour, string Title, string Text);
+
+public sealed record ProfileRow(Profile Profile, string Text);
+
+public sealed record DrawRow(MapInfo Map, string Text, double Strength);
+
+public sealed record PoolRow(MapInfo Map, string Name, bool In);
 
 public sealed record PlayerRow(string Id, string Name, string Role, Visibility CanRemove);
 
@@ -89,6 +96,8 @@ public partial class MainWindow : Window
         Nav.SelectedIndex = 0;
 
         SettingsPage.IsVisibleChanged += (_, _) => { if (SettingsPage.IsVisible) ShowRead(); };
+        HomePage.IsVisibleChanged += (_, _) => { if (HomePage.IsVisible) { ShowProfiles(); ShowNews(); } };
+        DuelPage.IsVisibleChanged += (_, _) => { if (DuelPage.IsVisible) { ShowDraw(); ShowPool(); } };
         MapsPage.IsVisibleChanged += (_, _) => { if (MapsPage.IsVisible) ListMaps(); };
         IsVisibleChanged += (_, _) => Away();
         StateChanged += (_, _) => { Away(); KeepSpot(); };
@@ -570,6 +579,104 @@ public partial class MainWindow : Window
 
     private static string Size(long bytes) => bytes < 1024 ? $"{bytes} B" : $"{bytes / 1024} KB";
 
+    // ---------------------------------------------------------------- profiles
+
+    private void ShowProfiles()
+    {
+        var s = _engine.Settings;
+        ProfileList.ItemsSource = s.Profiles.Select(p => new ProfileRow(p, (p.Fits(s) ? "✓ " : "") + p.Name)).ToList();
+        ProfileNote.Text = s.Profiles.Count == 0
+            ? "Set up Lantern the way you like it for something, like 1v1s or streaming, and save that under a name. Later one click brings it back."
+            : "One click switches over: what is shown, its place, size and style. Keys, names, the lobby and the marked chat area stay as they are. Saving under the same name replaces a profile.";
+    }
+
+    private void ProfileKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter) KeepProfileClicked(sender, e);
+    }
+
+    internal void KeepProfileClicked(object sender, RoutedEventArgs e)
+    {
+        var s = _engine.Settings;
+        var kept = Profile.Keep(s, ProfileBox.Text);
+        ShowProfiles();
+        if (kept is null) { ProfileNote.Text = Lobby.CleanName(ProfileBox.Text).Length == 0 ? "Type a name for it first." : $"There is room for {Profile.Most} profiles. Remove one first."; return; }
+        ProfileBox.Clear();
+        _engine.Save();
+    }
+
+    private void DropProfileClicked(object sender, RoutedEventArgs e)
+    {
+        _engine.Settings.Profiles.Remove((Profile)((Button)sender).Tag);
+        ShowProfiles();
+        _engine.Save();
+    }
+
+    private void ProfileClicked(object sender, RoutedEventArgs e) => UseProfile((Profile)((Button)sender).Tag);
+
+    internal void UseProfile(Profile profile)
+    {
+        var s = _engine.Settings;
+        var chat = s.ChatOn;
+        profile.Use(s);
+        _loading = true;                                        // the controls follow the settings here, not the other way round
+        try { Fill(); }
+        finally { _loading = false; }
+        ShowTexts();
+        if (chat != s.ChatOn) _engine.ChatChanged(again: false);
+        _engine.RefreshMap();
+        _engine.Save();
+    }
+
+    // ---------------------------------------------------------------- shrine and events
+
+    private News? _news;
+    private DateTime _newsLooked;
+    private bool _newsLoading;
+
+    private async void NewsClicked(object sender, RoutedEventArgs e)
+    {
+        _engine.Settings.NewsOn = NewsBox.IsChecked == true;
+        _engine.Save();
+        ShowNews();
+        await LookForNews();
+    }
+
+    /// <summary>Only while it is switched on: twice a day, and when the shrine has changed.</summary>
+    private async Task LookForNews()
+    {
+        if (!_engine.Settings.NewsOn || _newsLoading || _quitting) return;
+        if (_news is { } old && DateTime.UtcNow - _newsLooked < (old.ShrineIsOver(DateTimeOffset.Now) ? TimeSpan.FromMinutes(50) : TimeSpan.FromHours(12))) return;
+        _newsLoading = true;
+        if (_news is null) NewsNote.Text = "Asking dbd.tricky.lol…";
+        try
+        {
+            _news = await News.LoadAsync(_engine.Http, CancellationToken.None);
+            _newsLooked = DateTime.UtcNow;
+            ShowNews();
+        }
+        catch (Exception x) when (x is System.Net.Http.HttpRequestException or OperationCanceledException)
+        {
+            if (_news is null && _engine.Settings.NewsOn) NewsNote.Text = "dbd.tricky.lol did not answer. Lantern asks again within the hour.";
+        }
+        finally { _newsLoading = false; }
+    }
+
+    internal void ShowNews(News news) { _news = news; ShowNews(); }
+
+    private void ShowNews()
+    {
+        var (on, now) = (_engine.Settings.NewsOn, DateTimeOffset.Now);
+        var news = on ? _news : null;
+        NewsShrine.Text = news is null ? "" : news.ShrineIsOver(now) || news.Shrine.Count == 0 ? "Shrine of Secrets: the new one is not known yet."
+            : $"Shrine of Secrets until {News.Day(news.ShrineEnd)}:\n" + string.Join("\n", news.Shrine.Select(p => "•  " + p.Name + (p.Owner.Length > 0 ? $"  ({p.Owner})" : "")));
+        var events = news?.Around(now) ?? [];
+        NewsEvents.Text = news is null ? "" : events.Count == 0 ? "No event is known right now." : "Events:\n" + string.Join("\n", events.Select(x => $"•  {x.Name}, {News.When(x, now)}"));
+        NewsShrine.Visibility = NewsEvents.Visibility = news is null ? Visibility.Collapsed : Visibility.Visible;
+        if (!on) NewsNote.Text = "The perks in the Shrine of Secrets and the events that are on. Lantern asks dbd.tricky.lol, a fan site, for them, and only while this is on.";
+        else if (news is not null) NewsNote.Text = "From dbd.tricky.lol, a fan site.";
+    }
+
     // ---------------------------------------------------------------- settings
 
     private void Fill()
@@ -578,6 +685,8 @@ public partial class MainWindow : Window
         AutoMapBox.IsChecked = s.AutoMap;
         ChatOnBox.IsChecked = s.ChatOn;
         HideMenusBox.IsChecked = s.HideInMenus;
+        HideOldBox.IsChecked = s.HideOldLayouts;
+        NewsBox.IsChecked = s.NewsOn;
         Pick(StyleBox, s.MapStyle);
         NamesBox.IsChecked = s.MapNames;
         LookBoxUpdates.IsChecked = s.LookForUpdates;
@@ -612,6 +721,8 @@ public partial class MainWindow : Window
         DuelSizeSlider.Value = s.DuelSize;
         _engine.RefreshDuel(preview: false);
         ShowDuel();
+        ShowProfiles();
+        ShowNews();
     }
 
     private string PlaceTag()
@@ -646,6 +757,7 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         s.AutoMap = AutoMapBox.IsChecked == true;
         s.HideInMenus = HideMenusBox.IsChecked == true;
+        s.HideOldLayouts = HideOldBox.IsChecked == true;
         s.MapNames = NamesBox.IsChecked == true;
         s.LookForUpdates = LookBoxUpdates.IsChecked == true;
         s.CloseToTray = TrayBox.IsChecked == true;
@@ -660,6 +772,8 @@ public partial class MainWindow : Window
         }
         _engine.Save();
         if (sender == NamesBox) _engine.RefreshMap();
+        if (sender == HideOldBox) ShowFound();
+        if (HomePage.IsVisible) ShowProfiles();
     }
 
     private void SettingPicked(object sender, SelectionChangedEventArgs e)
@@ -840,19 +954,23 @@ public partial class MainWindow : Window
         }
         ShowFound();
         LoadThumbnails();
-        int classic = _engine.Library.Count("classic"), dark = _engine.Library.Count("dark");
-        MapCount.Text = classic + dark == 0
+        int classic = _engine.Library.Count("classic"), dark = _engine.Library.Count("dark"), empty = _engine.Library.Count("empty");
+        var none = classic + dark + empty == 0;
+        MapCount.Text = none
             ? _download is not null ? "Downloading the clocks from hens333.com. They stay on this PC." : "No clocks yet. Lantern downloads them when it starts, or press the button."
-            : $"{classic} classic and {dark} dark pictures on this PC. Click a map to show it. Map images by Lethia and diesermerlin, from hens333.com/callouts.";
-        if (_download is null) DownloadButton.Content = classic + dark == 0 ? "Download all clocks" : "Check for new maps";
-        AgainButton.Visibility = classic + dark == 0 ? Visibility.Collapsed : Visibility.Visible;
+            : $"{classic} classic pictures, {dark} dark ones and {empty} without numbers on this PC. Click a map to show it. Map images by Lethia and diesermerlin, from hens333.com/callouts.";
+        if (_download is null) DownloadButton.Content = none ? "Download all clocks" : "Check for new maps";
+        AgainButton.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal int Fitting(string text) => MapSearch.Find(text).Count;
 
+    /// <summary>A map the game names itself is shown all the same.</summary>
+    private bool Listed(MapInfo map) => !(_engine.Settings.HideOldLayouts && map.CustomOnly);
+
     private void ShowFound()
     {
-        var found = MapSearch.Find(Search.Text).Select(m => _rows.GetValueOrDefault(m.Id)).OfType<MapRow>().ToList();
+        var found = MapSearch.Find(Search.Text).Where(Listed).Select(m => _rows.GetValueOrDefault(m.Id)).OfType<MapRow>().ToList();
         // hidden ones stay in the order they are in: putting them in another one takes time and nobody sees it
         var others = _shown.Where(r => _rows.GetValueOrDefault(r.Map.Id) == r).Concat(_rows.Values).Except(found).ToList();
         foreach (var r in found) r.Fits = Visibility.Visible;
@@ -984,9 +1102,11 @@ public partial class MainWindow : Window
         if (_quitting) return;
         var now = DateTime.UtcNow;
         var update = LookForUpdate(TimeSpan.FromHours(23));     // at the same time: the pictures can take minutes
+        var news = LookForNews();
         var none = CalloutLibrary.Styles.Any(style => _engine.Library.Count(style) == 0);
         if (none || (_engine.Settings.LookForMaps && now - _engine.Library.Index.Checked > TimeSpan.FromHours(23))) await Download(everything: false, quiet: !none);
         await update;
+        await news;
     }
 
     /// <summary>By itself, unless switched off or GitHub has answered within this time.</summary>
@@ -1108,6 +1228,7 @@ public partial class MainWindow : Window
         DuelPlayersBox.SelectedIndex = s.DuelPlayers - 2;
         _loading = before;
         ShowDuelRows();
+        ShowDraw();
     }
 
     private TextBox[] DuelNameBoxes => [DuelNameABox, DuelNameBBox, DuelNameCBox, DuelNameDBox];
@@ -1125,6 +1246,7 @@ public partial class MainWindow : Window
         _engine.Settings.DuelPlayers = DuelPlayersBox.SelectedIndex + 2;
         _engine.Duel.SetPlayers(_engine.Settings.DuelPlayers);
         ShowDuelRows();
+        ShowDraw();
         _engine.Save();
         _engine.RefreshDuel(preview: false);
         _roundsShown = -1;
@@ -1191,6 +1313,7 @@ public partial class MainWindow : Window
         _engine.NameDuel([.. DuelNameBoxes.Select(b => Lobby.CleanName(b.Text))]);
         _engine.RefreshDuel(preview: true);
         _engine.DuelNamed();
+        ShowDraw();
         _engine.SaveSoon();
     }
 
@@ -1208,6 +1331,68 @@ public partial class MainWindow : Window
         _engine.Settings.DuelSize = (int)DuelSizeSlider.Value;
         _engine.RefreshDuel(preview: true);
         _engine.SaveSoon();
+    }
+
+    // ---- a map for the 1v1
+
+    private readonly MapDraw _draw = new();
+
+    private IReadOnlyList<MapInfo> Pool => [.. MapDraw.Pool(_engine.Settings.DrawPool).Where(Listed)];
+
+    private void ShowDraw()
+    {
+        if (!DuelPage.IsVisible) return;
+        var (s, pool) = (_engine.Settings, Pool);
+        DrawList.ItemsSource = pool.Select(m => _draw.BannedBy(m) is { } by ? new DrawRow(m, $"✕ {m.Name}  ({Who(by)})", 0.45) : new DrawRow(m, m.Name, 1)).ToList();
+        var left = _draw.Left(pool).Count;
+        DrawNote.Text = left == 0 ? "No map is ticked under \"Maps to draw from\"." : $"{left} of {pool.Count} maps are left." + (left > 1 ? $" {Who(_draw.Next(s.DuelPlayers))} bans next." : "");
+        DrawButton.IsEnabled = left > 0;
+        ClearBansButton.IsEnabled = _draw.Bans > 0;
+        DrawnText.Text = _draw.Drawn?.Name ?? "";
+
+        string Who(int player) => Duel.Name(s.DuelNames[player], player);
+    }
+
+    private void ShowPool()
+    {
+        var inside = MapDraw.Pool(_engine.Settings.DrawPool).Select(m => m.Id).ToHashSet();
+        PoolList.ItemsSource = MapCatalog.All.Where(Listed).Select(m => new PoolRow(m, m.Name, inside.Contains(m.Id))).ToList();
+    }
+
+    internal void BanClicked(object sender, RoutedEventArgs e) => Ban((MapInfo)((Button)sender).Tag);
+
+    internal void Ban(MapInfo map)
+    {
+        var done = _draw.Ban(map, Pool, _engine.Settings.DuelPlayers);
+        ShowDraw();
+        if (!done) DrawNote.Text = "One map has to be left.";
+    }
+
+    private void ClearBansClicked(object sender, RoutedEventArgs e) { _draw.ClearBans(); ShowDraw(); }
+
+    internal void DrawClicked(object sender, RoutedEventArgs e)
+    {
+        if (_draw.Draw(Pool) is not { } map) return;
+        _engine.PickMap(map);                                   // also for the lobby
+        ShowDraw();
+    }
+
+    private void PoolClicked(object sender, RoutedEventArgs e)
+    {
+        var box = (CheckBox)sender;
+        var ids = MapDraw.Pool(_engine.Settings.DrawPool).Select(m => m.Id).ToHashSet();
+        if (box.IsChecked == true) ids.Add(((MapInfo)box.Tag).Id); else ids.Remove(((MapInfo)box.Tag).Id);
+        SetPool([.. ids]);
+    }
+
+    private void PoolUsualClicked(object sender, RoutedEventArgs e) { SetPool(null); ShowPool(); }
+    private void PoolNoneClicked(object sender, RoutedEventArgs e) { SetPool([]); ShowPool(); }
+
+    private void SetPool(List<string>? ids)
+    {
+        _engine.Settings.DrawPool = ids;
+        _engine.Save();
+        ShowDraw();
     }
 
     // ---------------------------------------------------------------- timers page
@@ -1462,10 +1647,12 @@ public partial class MainWindow : Window
         if (!quiet || say is not null) Tidy();
     }
 
+    private static string StyleName(string style) => style == "empty" ? "no numbers" : style;
+
     private async void ImportClicked(object sender, RoutedEventArgs e)
     {
         var style = _engine.Settings.MapStyle;
-        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = $"Folder with {style} callout pictures (the file names say which map)" };
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = $"Folder with callout pictures, {StyleName(style)} (the file names say which map)" };
         if (dialog.ShowDialog(this) != true) return;
         ImportButton.IsEnabled = SettingsPage.IsEnabled = false;        // the pictures' folder must not move meanwhile
         MapCount.Text = "Reading the pictures…";
@@ -1475,7 +1662,7 @@ public partial class MainWindow : Window
             var n = await Task.Run(() => library.Import(dialog.FolderName, style));
             ListMaps();
             if (n > 0) _engine.RefreshMap();
-            MapCount.Text = n == 0 ? "No file name in that folder matches a map." : $"{n} pictures imported as {style}.";
+            MapCount.Text = n == 0 ? "No file name in that folder matches a map." : $"{n} pictures imported as {StyleName(style)}.";
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { MapCount.Text = "That folder cannot be read."; }
         finally { ImportButton.IsEnabled = SettingsPage.IsEnabled = true; }

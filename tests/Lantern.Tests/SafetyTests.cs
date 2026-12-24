@@ -90,7 +90,7 @@ public partial class SafetyTests
     [Fact]
     public void Only_the_known_hosts_are_reachable()
     {
-        Assert.Equal(["api.anthropic.com", "api.github.com", "generativelanguage.googleapis.com", "hens333.com", "ntfy.sh", "release-assets.githubusercontent.com"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["api.anthropic.com", "api.github.com", "dbd.tricky.lol", "generativelanguage.googleapis.com", "hens333.com", "ntfy.sh", "release-assets.githubusercontent.com"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
         // one HttpClient in the whole program, and it is the guarded one
         var clients = Sources().Where(s => s.Text.Contains("SocketsHttpHandler", StringComparison.Ordinal) || s.Text.Contains("new HttpClient(", StringComparison.Ordinal)).Select(s => s.Name);
         Assert.Equal(["Net.cs"], clients);

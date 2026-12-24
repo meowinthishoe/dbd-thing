@@ -283,7 +283,7 @@ internal sealed class Engine : IDisposable
     public SetupFacts Setup(IReadOnlyList<string> keysTaken) => new()
     {
         GameThere = GameWindow.Exists(), Minimized = GameWindow.Exists() && GameWindow.Find() is null, PictureSeen = _visible, CanRead = CanRead, English = !NotEnglish, AutoMap = Settings.AutoMap,
-        MapRead = MapRead, Pictures = Library.Count("classic") + Library.Count("dark"), KeysTaken = keysTaken, ChatOn = Settings.ChatOn, KeySaved = StoredKey.Length > 0,
+        MapRead = MapRead, Pictures = CalloutLibrary.Styles.Sum(Library.Count), KeysTaken = keysTaken, ChatOn = Settings.ChatOn, KeySaved = StoredKey.Length > 0,
         ChatProblem = _keyProblem ?? _trouble, ChatMarked = Settings.ChatArea.IsUsable,
     };
 
@@ -326,8 +326,8 @@ internal sealed class Engine : IDisposable
         // the own window can be pulled to any size; over the game only so much of the picture can be seen
         var picture = callout is null ? null : Load(callout.Path, Settings.MapInWindow ? int.MaxValue : (_drawnFor * (_big ? BigSize : Settings.MapSize) / 100 / 100 + 1) * 100);
         _picture = picture is not null;
-        // the classic pictures carry their name, the dark ones do not
-        var note = callout is null ? "" : !callout.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style == "dark" && Settings.MapNames ? map.Name : "";
+        // only the classic pictures carry their name
+        var note = callout is null ? "" : !callout.Exact ? $"{map.Name}: only the first layout has a picture" : callout.Style != "classic" && Settings.MapNames ? map.Name : "";
         if (picture is not null) _mapOverlay.Set(picture, note, _big ? 100 : Settings.MapOpacity, Settings.MapRotation);
         if (!Settings.MapInWindow) return;
         if (_mapWindow is null)
@@ -785,7 +785,7 @@ internal sealed class Engine : IDisposable
             ("Lantern", version), ("Windows", Environment.OSVersion.Version.ToString()), ("Main screen", $"{screen.Width} x {screen.Height}"),
             ("Game", game is null ? GameWindow.Exists() ? "minimized" : "not found" : $"{game.Bounds.Width} x {game.Bounds.Height} at {game.Bounds.X}, {game.Bounds.Y}"),
             ("Last seen", _scene.Now.ToString()), ("Map", _map is null ? "none" : $"{_map.Name}, {(_mapShown ? "shown" : "hidden")}"),
-            ("Maps", $"automatic {s.AutoMap}, own window {s.MapInWindow}, place {s.MapX}/{s.MapY}, size {s.MapSize}, hidden in menus {s.HideInMenus}, pictures {Library.Count("classic")} and {Library.Count("dark")}"),
+            ("Maps", $"automatic {s.AutoMap}, own window {s.MapInWindow}, place {s.MapX}/{s.MapY}, size {s.MapSize}, hidden in menus {s.HideInMenus}, pictures {string.Join(" and ", CalloutLibrary.Styles.Select(Library.Count))}"),
             ("Text recognition", $"{_reader.Language}, {s.GameWords.Count} words taught"),
             ("Chat", $"on {s.ChatOn}, {s.Service}, key {(StoredKey.Length > 0 ? "saved" : "missing")}, area {(s.ChatArea.IsUsable ? $"{s.ChatArea.X:F3} {s.ChatArea.Y:F3} {s.ChatArea.Width:F3} {s.ChatArea.Height:F3}" : "not marked")}, {Budget.Used} of {s.DailyLimit} requests today, problem: {_keyProblem ?? _trouble ?? "none"}"),
             ("Lobby", Lobby is null ? "none" : $"{Lobby.Status}, {Lobby.Players.Count} players, {Lobby.Players.Count(p => p.Away)} away, connected {Lobby.Online}, 1v1 shared {DuelShared}"),

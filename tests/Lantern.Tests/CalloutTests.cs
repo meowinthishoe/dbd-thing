@@ -30,9 +30,9 @@ public sealed class CalloutTests : IDisposable
     public void Page_is_read_strictly()
     {
         var links = CalloutDownloader.Read(
-            Img("coal-tower", "classic") + Img("coal-tower", "dark") + Img("coal-tower", "empty") + Img("rpd-east-wing", "dark") + Img("hens-full", "classic") +
+            Img("coal-tower", "classic") + Img("coal-tower", "dark") + Img("coal-tower", "empty") + Img("coal-tower", "other") + Img("rpd-east-wing", "dark") + Img("hens-full", "classic") +
             """<img src="https://evil.example/_astro/coal-tower-ii.a.webp" data-style="classic"><img src="/_astro/../coal-tower-ii.a.webp" data-style="classic">""");
-        Assert.Equal(["coal-tower classic", "coal-tower dark", "rpd-east-wing dark", "hens-full classic"], links.Pictures.Select(l => $"{l.Slug} {l.Style}"));
+        Assert.Equal(["coal-tower classic", "coal-tower dark", "coal-tower empty", "rpd-east-wing dark", "hens-full classic"], links.Pictures.Select(l => $"{l.Slug} {l.Style}"));
         Assert.Empty(links.Unknown);
     }
 
@@ -78,12 +78,12 @@ public sealed class CalloutTests : IDisposable
         Task<DownloadResult> Look(bool all = false) => new CalloutDownloader(http, library).RunAsync(all, null, default);
         try
         {
-            Assert.Equal(2, (await Look()).Saved);
+            Assert.Equal(3, (await Look()).Saved);
             Assert.Equal(0, (await Look()).Saved);
 
             page += Card("the-lighthouse", "The Lighthouse &amp; Pier") + Card("coal-tower-iii", "Coal Tower III");
             var result = await Look();
-            Assert.Equal((4, 0), (result.Saved, result.Failed.Count));
+            Assert.Equal((6, 0), (result.Saved, result.Failed.Count));
             Assert.Equal(["The Lighthouse & Pier", "Coal Tower III"], result.NewMaps.Select(m => m.Name));
             var map = MapSearch.Find("lighth")[0];
             Assert.Equal(("the-lighthouse-pier", "Foggy Harbour's End"), (map.Id, map.Realm));
@@ -93,9 +93,9 @@ public sealed class CalloutTests : IDisposable
 
             asked.Clear();
             page = page.Replace("/_astro/coal-tower.B6", "/_astro/coal-tower.C7");                             // redrawn
-            Assert.Equal(2, (await Look()).Saved);
+            Assert.Equal(3, (await Look()).Saved);
             Assert.All(asked, a => Assert.Contains("coal-tower.C7", a));
-            Assert.Equal(6, (await Look(all: true)).Saved);
+            Assert.Equal(9, (await Look(all: true)).Saved);
 
             MapCatalog.Learn([]);                                                                              // next start of the program
             Assert.Null(MapCatalog.ById(map.Id));
@@ -112,7 +112,7 @@ public sealed class CalloutTests : IDisposable
         var library = Library;
         library.Save("dark", MapCatalog.ById("coal-tower")!, Picture(SKEncodedImageFormat.Png, 61, 80));       // from version 0.10, or imported
         var http = new HttpClient(new GuardedHandler(new NetLog(), new Site(p => p == "/callouts/" ? System.Text.Encoding.UTF8.GetBytes(Realm + Card("coal-tower", "Coal Tower")) : Picture(SKEncodedImageFormat.Webp))));
-        Assert.Equal(1, (await new CalloutDownloader(http, library).RunAsync(false, null, default)).Saved);
+        Assert.Equal(2, (await new CalloutDownloader(http, library).RunAsync(false, null, default)).Saved);
     }
 
     [Fact]
@@ -136,6 +136,7 @@ public sealed class CalloutTests : IDisposable
         var lib = Library;
         lib.Save("classic", MapCatalog.ById("coal-tower")!, Picture(SKEncodedImageFormat.Png));
         Assert.Equal(("classic", true), Get("coal-tower", "dark"));
+        Assert.Equal(("classic", true), Get("coal-tower", "empty"));
         Assert.Equal(("classic", false), Get("coal-tower-ii", "classic"));
         Assert.Null(lib.Find(MapCatalog.ById("the-game")!, "classic"));
 

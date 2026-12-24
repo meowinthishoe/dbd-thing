@@ -434,6 +434,54 @@ internal static class SelfTest
             return "all lines there, words copied and taken";
         });
 
+        await Check("map draw, profiles, shrine", async () =>
+        {
+            var (engine, s) = (main.Engine, main.Engine.Settings);
+            main.ShowPage(4);
+            s.DrawPool = ["coal-tower", "dead-sands"];
+            main.Ban(MapCatalog.ById("dead-sands")!);
+            Need(main.DrawList.Items.Cast<DrawRow>().Count(r => r.Text.StartsWith('✕')) == 1, "ban: " + main.DrawNote.Text);
+            main.Ban(MapCatalog.ById("coal-tower")!);
+            Need(main.DrawNote.Text == "One map has to be left.", "bans the last one");
+            main.DrawClicked(main, new RoutedEventArgs());
+            Need(main.DrawnText.Text == "Coal Tower" && engine.CurrentMap?.Id == "coal-tower", "drawn: " + main.DrawnText.Text);
+            await Task.Delay(300);
+            Save((FrameworkElement)main.DuelPage.Content, Path.Combine(folder, "1v1-draw.png"));
+            engine.HideMap(byUser: true);
+            s.DrawPool = null;
+
+            main.ShowPage(0);
+            (s.MapSize, s.MapStyle) = (50, "empty");
+            main.ProfileBox.Text = "1v1";
+            main.KeepProfileClicked(main, new RoutedEventArgs());
+            Need(main.ProfileList.Items.Cast<ProfileRow>().Single().Text == "✓ 1v1", "not kept: " + main.ProfileNote.Text);
+            (s.MapSize, s.MapStyle) = (38, "classic");
+            main.UseProfile(s.Profiles[0]);
+            Need(s is { MapSize: 50, MapStyle: "empty" } && (int)main.SizeSlider.Value == 50 && ((ComboBoxItem)main.StyleBox.SelectedItem).Tag is "empty", "not used");
+
+            s.NewsOn = true;
+            main.ShowNews(new News([new("Boil Over", "Kate Denson")], DateTimeOffset.Now.AddDays(3), [new("BONE CHILL", DateTimeOffset.Now.AddDays(-3), DateTimeOffset.Now.AddDays(9))]));
+            Need(main.NewsShrine.Text.Contains("Boil Over  (Kate Denson)", StringComparison.Ordinal) && main.NewsEvents.Text.Contains("BONE CHILL, until", StringComparison.Ordinal), main.NewsShrine.Text + main.NewsEvents.Text);
+            await Task.Delay(300);
+            Save((FrameworkElement)main.HomePage.Content, Path.Combine(folder, "home-profiles.png"));
+            s.NewsOn = false;
+
+            main.ShowPage(1);
+            s.HideOldLayouts = true;
+            main.Search.Text = "coal";
+            var hidden = main.MapList.Items.Cast<MapRow>().Where(r => r.Fits == Visibility.Visible).Select(r => r.Map.Id).ToList();
+            Need(hidden is ["coal-tower"], "old layouts: " + string.Join(", ", hidden));
+            s.HideOldLayouts = false;
+            main.Search.Clear();
+            await Task.Delay(300);
+            Save(main.Root, Path.Combine(folder, "maps-custom.png"));
+            (s.MapSize, s.MapStyle) = (38, "classic");
+            s.Profiles.Clear();
+            engine.RefreshMap();
+            main.ShowPage(0);
+            return "banned, drawn, switched over and shown";
+        });
+
         await Check("timers", async () =>
         {
             var engine = main.Engine;

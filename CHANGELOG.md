@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0 - 2026-12-24
+
+- New: map style "No numbers", the dark maps without the numbers of the clock. Lantern downloads these pictures once after the update.
+- New: layouts like Coal Tower II are marked "Custom games only", as on hens333.com. If you like, a box on the Maps page hides them from the list and the search. If the game names one, it is still shown.
+- New: map draw on the 1v1 page. Players take turns to ban maps, then Lantern draws one of the rest, for the whole lobby if you are in one.
+- New: profiles on the Home page. Save how Lantern is set up under a name and switch back to it with one click.
+- New: the perks in the Shrine of Secrets and the events of this week on the Home page. It is off until you switch it on, because Lantern asks one more site for it: dbd.tricky.lol.
+
 ## 0.17.0 - 2026-12-24
 
 - Changed: everybody stays in a lobby until they leave it. Closing Lantern or restarting the PC only makes you "away", and you are back by yourself the next time. While the host is away, the others still share maps and the 1v1. Everybody in the lobby needs this version for it.
