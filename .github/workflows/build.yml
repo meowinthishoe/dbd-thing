@@ -58,15 +58,6 @@ jobs:
           $p = Start-Process "$app\Lantern.exe" -ArgumentList '--selftest', "$env:GITHUB_WORKSPACE\selftest" -PassThru
           $done = $p.WaitForExit(240000)
           Get-Content selftest/result.json -ErrorAction Continue
-          Get-Content selftest/report.txt -ErrorAction Continue
-          Add-Type -AssemblyName System.Drawing
-          foreach ($n in '1v1-three', 'lobby-in', 'map-large', 'setup', 'home-phrases', 'phrase-overlay', 'settings-taught', 'timers') {
-            if (-not (Test-Path "selftest/$n.png")) { continue }
-            $b = [System.Drawing.Bitmap]::new("$PWD/selftest/$n.png"); $c = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
-            $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::FromArgb(18, 20, 23)); $g.DrawImage($b, 0, 0, $b.Width, $b.Height); $m = [System.IO.MemoryStream]::new()
-            $c.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); $t = [Convert]::ToBase64String($m.ToArray())
-            for ($i = 0; $i -lt $t.Length; $i += 3000) { "PIC $n " + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
-          }
           if (-not $done) { $p.Kill(); throw 'self-test did not finish' }
           if ($p.ExitCode) { throw "self-test: $($p.ExitCode)" }
 

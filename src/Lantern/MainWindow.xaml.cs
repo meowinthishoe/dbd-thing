@@ -194,7 +194,7 @@ public partial class MainWindow : Window
         KeysNote.Text = taken.Count == 0 ? "" : $"{string.Join(" and ", taken)} {(taken.Count == 1 ? "does" : "do")} not work here: another program uses {(taken.Count == 1 ? "it" : "them")}. Pick other keys on the {string.Join(" and ", where)} page.";
         KeysNote.Visibility = taken.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         KeysState.Text = "They work while you play. Click one to change it." + (_engine.Settings.BigMapKeys.Length == 0 ? $" The large map has no key until you pick one. A good one: {Shortcuts.Single(k => k.Id == BigMapKey).Good}." : "");
-        PhraseKeysState.Text = where.Contains("Home") ? KeysNote.Text : "None has a key until you pick one. Good ones: Ctrl+Alt+1, Ctrl+Alt+2 and so on. In the game the key copies the phrase in the language picked above, then you press Ctrl+V in the chat.";
+        PhraseKeysState.Text = where.Contains("Home") ? KeysNote.Text : "A phrase has no key until you pick one. Good ones: Ctrl+Alt+1, Ctrl+Alt+2 and so on. In the game the key copies the phrase in the language picked above, then you press Ctrl+V in the chat.";
         DuelKeysState.Text = where.Contains("1v1") ? KeysNote.Text : "They work while the clocks are switched on. Click one to change it.";
         TimerKeysState.Text = where.Contains("Timers") ? KeysNote.Text : "The keys work while the timers are switched on. Click one to change it.";
         _taken = taken;
@@ -1073,7 +1073,7 @@ public partial class MainWindow : Window
         _roundsShown = d.Rounds.Count;
         DuelCopyButton.IsEnabled = d.Score(0) + d.Score(1) + d.Rounds.Count > 0;
         DuelRounds.Text = d.Rounds.Count == 0 ? "No round is over yet."
-            : string.Join("\n", d.Rounds.Select((r, i) => $"{i + 1,2}.  {(d.Players > 2 ? $"{Who(r.PlayerA)} {Duel.Text(r.A)} - {Duel.Text(r.B)} {Who(r.PlayerB)}" : $"{Duel.Text(r.A),8}  {Duel.Text(r.B),8}")}   {(r.Winner is { } w ? Who(w == 0 ? r.PlayerA : r.PlayerB) : "nobody")}"));
+            : string.Join("\n", d.Rounds.Select((r, i) => $"{i + 1,2}.  {(d.Players > 2 ? $"{Who(r.PlayerA)} {Duel.Text(r.A)} - {Duel.Text(r.B)} {Who(r.PlayerB)}" : $"{Duel.Text(r.A),8}  {Duel.Text(r.B),8}")}   {(r.Winner is { } w ? Who(w == 0 ? r.PlayerA : r.PlayerB) + " wins" : "nobody wins")}"));
         DuelSizeText.Text = $"Size: {s.DuelSize}% of the screen";
 
         string Who(int player) => Duel.Name(s.DuelNames[player], player);
