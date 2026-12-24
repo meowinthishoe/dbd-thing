@@ -225,7 +225,7 @@ public sealed class Lobby : IDisposable
     /// <summary>People stay in a lobby for days, but the 1v1 of yesterday is over.</summary>
     private void ForgetDuel()
     {
-        if (_duel is not null && _now() - _duelAt > DuelCounts) (_duel, _duelDue) = (null, false);      // its number is kept: the next one has to be newer
+        if (_duel is not null && _now() - _duelAt > DuelCounts) (_duel, _duelDue) = (null, false);      // its number is kept, so that the same one does not come back
     }
 
     private bool HearDuel(Note note)
@@ -234,6 +234,7 @@ public sealed class Lobby : IDisposable
         if (note.Duel is not { IsSound: true } state || note.Owner is not { Length: 16 } owner || note.Version is < 1 or > 1_000_000) return false;
         if (!Known(note.From)) return false;
         var order = note.Version != _duelVersion ? note.Version.CompareTo(_duelVersion) : string.CompareOrdinal(owner, _duelOwner);
+        if (_duel is null && order != 0) order = 1;        // whoever restarted since then counts from 1 again
         if (order < 0) _duelDue = true;                    // they missed something
         if (order <= 0) return false;
         _lively = _now();
@@ -274,6 +275,7 @@ public sealed class Lobby : IDisposable
         ForgetDraw();
         if (note.Draw is not { IsSound: true } theirs || note.Owner is not { Length: 16 } owner || note.Version is < 1 or > 1_000_000 || !Known(note.From)) return false;
         var order = note.Version != _drawVersion ? note.Version.CompareTo(_drawVersion) : string.CompareOrdinal(owner, _drawOwner);
+        if (_draw is null && order != 0) order = 1;        // as with the 1v1: whoever restarted since then counts from 1 again
         if (order < 0 || order == 0 && _draw is null) { _drawDue |= _draw is not null; return false; }
         var all = order > 0 ? theirs : _draw!.And(theirs);
         var news = order > 0 || !all.Same(_draw!);
@@ -490,6 +492,8 @@ public sealed class Lobby : IDisposable
         if (Alone && note.Kind is "pick" or "hello" or "bye" && _members.Find(m => m.Id == note.From) is { } other)
         {
             other.Away = note.Kind == "bye";
+            _duelDue |= note.Kind == "hello" && _duel is not null;      // the host is not there to tell them
+            _drawDue |= note.Kind == "hello" && _draw is not null;
             if (note.Kind != "pick" || MapCatalog.ById(note.Map) is not { } theirs || theirs.Id == _map) return null;
             (_map, _lively) = (theirs.Id, _now());
             if (_pickDue == _map) _pickDue = null;

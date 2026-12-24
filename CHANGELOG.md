@@ -1,12 +1,20 @@
 # Changelog
 
-## 0.19.0 - 2026-12-24
+## 0.20.0 - 2026-12-24
 
 - New: in a lobby everybody bans maps on their own PC, and all see it at once. Everybody who takes part needs this version.
 - New: 1v1 clocks can count down 3, 2, 1 with a beep before they start. It is off until you tick it on the 1v1 page. The key once more cancels it.
 - New: a Perks page. Roll four random perks for survivor or killer, without the ones you do not have. In a lobby the others see what you rolled.
 - New: pick perks you wait for, and Lantern tells you once when one is in the Shrine of Secrets. Both ask dbd.tricky.lol, but only once you use them.
 - New: languages you understand, on the Chat page. Messages in these are left as they are.
+
+## 0.19.0 - 2026-12-24
+
+- New: F1 to F11 can be left to other programs while those are in front of the game, so F5 loads a page again in your browser while the timers are on. It is off until you switch it on, on the Settings page.
+- Fixed: whoever restarted Lantern could share a new 1v1 with the lobby hours after the last one, but the others did not see it.
+- Fixed: whoever came back to a lobby while the host was away did not see the 1v1 that was going on.
+- Fixed: "Keep as a quick phrase" kept the wrong text if you had changed the reply after it was translated. The phrase then copied a translation of something else.
+- Fixed: the map draw said that no map is ticked when all of them were banned.
 
 ## 0.18.0 - 2026-12-24
 

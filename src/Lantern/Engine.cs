@@ -57,6 +57,7 @@ internal sealed class Engine : IDisposable
     public event Action<Light, string>? MapStatus;
     public event Action<Light, string>? ChatStatus;
     public event Action<bool>? GameSeen;
+    public bool GameInFront { get; private set; }
     public event Action<ChatMessage>? Message;
     /// <summary>The last picture that was sent and what came of it; null when it no longer says anything. Kept in memory only.</summary>
     public event Action<Shot?, string>? PictureSent;
@@ -178,6 +179,7 @@ internal sealed class Engine : IDisposable
     {
         var game = GameWindow.Find();
         var there = game is not null || GameWindow.Exists();
+        GameInFront = game is { InFront: true };
         GameSeen?.Invoke(there);
         Place(game);
         if (_busyReading) return;
@@ -580,7 +582,7 @@ internal sealed class Engine : IDisposable
     private int _counted;                  // the number that was shown last
     private bool _countMine;
 
-    /// <summary>A sound for each number, and once more when the clock starts. Whoever pressed the key then tells the lobby again: versions before 0.19 do not know of the countdown.</summary>
+    /// <summary>A sound for each number, and once more when the clock starts. Whoever pressed the key then tells the lobby again: versions before 0.20 do not know of the countdown.</summary>
     private void CountDuel()
     {
         var count = Duel.Count;

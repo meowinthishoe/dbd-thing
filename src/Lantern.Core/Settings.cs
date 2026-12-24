@@ -48,6 +48,8 @@ public sealed class Settings
     public string ReplyKeys { get; set; } = "Ctrl+Alt+R";
     public string BigMapKeys { get; set; } = "";               // none until the user picks some, like those of the phrases
 
+    public bool LendKeys { get; set; }                         // F keys alone are left to other programs while those are in front
+
     // 1v1
     public bool DuelOn { get; set; }                           // only then are its keys taken from other programs
     public string DuelNameA { get; set; } = "";

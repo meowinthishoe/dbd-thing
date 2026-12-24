@@ -33,7 +33,7 @@ You can also find a map by typing a few letters and pressing Enter, and drag the
 | F5, F6, F7 | start or stop a timer |
 | none until you pick one | show the map large, copy a quick phrase |
 
-You can pick other keys on the **Settings** page, and for the 1v1 and the timers on their own pages. Those keys are only taken from the game while the clocks or the timers are switched on.
+You can pick other keys on the **Settings** page, and for the 1v1 and the timers on their own pages. Those keys are only taken from the game while the clocks or the timers are switched on. Other programs miss them then, too: a box on the **Settings** page leaves F1 to F11 to whatever program is in front of the game.
 
 ## Replying in another language
 
@@ -53,7 +53,7 @@ With three or four players the winner of a round stays, and the next in line tak
 
 **With a friend.** Create a lobby, then press **Share with the lobby** on the 1v1 page. Your friend joins the lobby and presses **Join the 1v1** there. From then on both see the same clocks and both can use their keys; others in the lobby can watch the same way. The PC on which a clock was started measures it, so the same player should also stop it: from the other PC the time is off by as long as the message takes. When both press at the end of a run, the second press within two seconds is ignored.
 
-**Map draw.** The players take turns to ban maps by a click, and **Draw a map** picks one of the rest. In a lobby everybody bans on their own PC, sees the bans of the others at once, and gets the map that is drawn; for that everybody needs version 0.19.0 or newer. Without a lobby one person clicks for everybody. Under **Maps to draw from** you choose which ones are in it; at first it is all maps of normal matches.
+**Map draw.** The players take turns to ban maps by a click, and **Draw a map** picks one of the rest. In a lobby everybody bans on their own PC, sees the bans of the others at once, and gets the map that is drawn; for that everybody needs version 0.20.0 or newer. Without a lobby one person clicks for everybody. Under **Maps to draw from** you choose which ones are in it; at first it is all maps of normal matches.
 
 ## Timers
 
