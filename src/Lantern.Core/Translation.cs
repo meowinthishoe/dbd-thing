@@ -479,6 +479,7 @@ public sealed class ChatHistory
         // Each known message can explain one message of the new picture, so "gg" written twice shows twice
         var unused = new List<ChatMessage>(_known);
         var fresh = new List<ChatMessage>();
+        var again = onlyNew ? Again([.. seen.Where(m => !m.IsName)]) : 0;
         foreach (var m in seen)
         {
             if (m.IsName)
@@ -486,6 +487,7 @@ public sealed class ChatHistory
                 if (_names.Add(m.Original)) fresh.Add(m);
                 continue;
             }
+            if (again > 0) { again--; continue; }
             var i = onlyNew ? -1 : unused.FindIndex(k => Same(k, m));
             if (i >= 0) unused.RemoveAt(i);
             else fresh.Add(m);
@@ -496,6 +498,17 @@ public sealed class ChatHistory
     }
 
     public void Clear() { _known.Clear(); _names.Clear(); }
+
+    /// <summary>
+    /// How many messages at the beginning are the last known ones in the same order: nobody says all that again, the
+    /// picture held old lines after all. One alone does not count, "gg" is said twice.
+    /// </summary>
+    private int Again(List<ChatMessage> seen)
+    {
+        for (var n = Math.Min(seen.Count, _known.Count); n >= 2; n--)
+            if (Enumerable.Range(0, n).All(i => Same(_known[_known.Count - n + i], seen[i]))) return n;
+        return 0;
+    }
 
     private static bool Same(ChatMessage a, ChatMessage b)
     {

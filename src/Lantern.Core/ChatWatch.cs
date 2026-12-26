@@ -25,6 +25,12 @@ public sealed class ChatWatch
     /// <summary>The row below the last line that was sent before: only what follows is worth sending.</summary>
     public int NewFrom { get; private set; }
 
+    /// <summary>
+    /// Everything below that row was written since. False when a line there may be an old one that only looks different,
+    /// because something bright moves behind it: then what it says must decide.
+    /// </summary>
+    public bool OnlyNew { get; private set; }
+
     /// <param name="rows">Only lines above this row count. The picture stays whole, so another height does not make everything new.</param>
     /// <returns>True once a line that was not sent yet stands still.</returns>
     public bool Look(GrayImage gray, int rows = int.MaxValue)
@@ -35,7 +41,9 @@ public sealed class ChatWatch
             var relief = _relief = gray.Relief(10, 2.0, into: _relief);
             _now = new Strokes(relief, StrokeLevel, _spare);
             _spare = null;
+            OnlyNew = false;
             var lines = TextLines.Find(relief, StrokeLevel).Where(l => l.Bottom < rows && _before.Count >= Steady && _before.All(b => b.Has(_now, l, 0))).ToList();
+            _now.Lines = lines;
             _before.Add(_now);
             if (_before.Count > Steady)
             {
@@ -53,7 +61,12 @@ public sealed class ChatWatch
             _new = unknown.Count > 0 ? _new + 1 : 0;
             if (_new == 0) return false;
             var first = unknown.Min(l => l.Top);
-            NewFrom = lines.Except(unknown).Where(l => l.Bottom < first).Select(l => l.Bottom + 1).DefaultIfEmpty(0).Max();
+            var known = lines.Except(unknown).ToList();
+            var above = known.Where(l => l.Bottom < first).ToList();
+            NewFrom = above.Select(l => l.Bottom + 1).DefaultIfEmpty(0).Max();
+            // a new line pushes the others up or stands where nothing was; most of them, because those can be disturbed, too
+            OnlyNew = above.Count > 0 && above.Count == known.Count && !_sent.Any(s =>
+                unknown.Any(l => s.Lines.Any(o => o.Top <= l.Bottom && o.Bottom >= l.Top)) && 2 * above.Count(l => s.Has(_now, l, 0)) > above.Count);
             return _new >= Certain;
         }
     }
@@ -82,7 +95,7 @@ public sealed class ChatWatch
             _new = 0;
             _now = _spare = null;
             _relief = null;
-            HasText = false;
+            HasText = OnlyNew = false;
         }
     }
 
@@ -94,6 +107,9 @@ public sealed class ChatWatch
 
         public int Width { get; }
         public int Height { get; }
+
+        /// <summary>The lines of text that stood still in it.</summary>
+        public IReadOnlyList<TextLine> Lines { get; set; } = [];
 
         /// <param name="old">One that is not needed any more: its memory is used again.</param>
         public Strokes(GrayImage relief, int level, Strokes? old)

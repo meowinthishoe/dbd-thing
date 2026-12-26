@@ -895,8 +895,9 @@ internal sealed class Engine : IDisposable
         if (all is null || !changed || !Budget.MaySend(DateTime.Now) || GameWindow.Find()?.InFront != true || !_scene.ChatPossible(DateTime.Now)) return;
         // a party keeps its chat: lines that were translated before are cut off
         var from = _watch.NewFrom < rows ? _watch.NewFrom : 0;
+        var onlyNew = from > 0 && _watch.OnlyNew;
         _watch.MarkSent();
-        _ = Ask(all.Part(area.X - around.X, from, area.Width, rows - from).AtLeast(area.Width / 4), onlyNew: from > 0);
+        _ = Ask(all.Part(area.X - around.X, from, area.Width, rows - from).AtLeast(area.Width / 4), onlyNew);
     }
 
     private string? _trouble;
