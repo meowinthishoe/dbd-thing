@@ -577,6 +577,63 @@ public class ChatTests
         Assert.Empty(h.Add([gg, gg]));
     }
 
+    // Something bright behind the letters makes a line that was sent look like another one. That is not a new message.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(2, 3, 4, 5, 6)]
+    [InlineData(4)]
+    [InlineData(6)]
+    [InlineData(5, 6)]
+    public void A_chat_that_stays_is_shown_once_whatever_is_behind_it(params int[] washed)
+    {
+        ChatMessage[] chat =
+        [
+            new("MCote", "hello there", "English", ""), new("Ana", "ready when you are", "English", ""),
+            new("MCote", "Have fun *try to atleast* and good luck", "English", ""), new("MCote", "o7 my friend", "English", ""),
+            new("MCote", "Ciao", "Italian", "Bye"), new("Ana", "ciao", "Italian", "bye"), new("Ana", "o7 all", "English", ""),
+        ];
+        var lines = chat.Select(m => $"{m.Player}: {m.Original}").ToArray();
+        var (w, h) = (new ChatWatch(), new ChatHistory());
+        var (pictures, shown) = (0, 0);
+        for (var i = 0; i < 80; i++)
+        {
+            var behind = i < 8 ? [] : washed;
+            if (!w.Look(Picture(0, lines, behind, 20 + 23 * (i / 8)))) continue;
+            pictures++;
+            var (from, onlyNew) = (w.NewFrom, w.OnlyNew);
+            w.MarkSent();
+            // the service reads what is below the cut
+            shown += h.Add([.. chat.Where((_, n) => 240 - 14 - (chat.Length - 1 - n) * 25 > from)], onlyNew).Count;
+        }
+        Assert.True(pictures > 1, "nothing was put to the test");
+        Assert.Equal(chat.Length, shown);
+    }
+
+    [Fact]
+    public void The_same_short_word_said_again_still_shows()
+    {
+        var w = new ChatWatch();
+        bool? Look(params string[] lines)
+        {
+            for (var i = 0; i < 8; i++) if (w.Look(Picture(3 * i, lines))) { var only = w.OnlyNew; w.MarkSent(); return only; }
+            return null;
+        }
+        Assert.False(Look("Ana: hello everyone", "Bo: gg"));                  // the whole picture
+        Assert.True(Look("Ana: hello everyone", "Bo: gg", "Bo: gg"));
+        Assert.True(Look("Bo: gg", "Bo: gg", "Cy: thanks a lot"));
+    }
+
+    [Fact]
+    public void Lines_that_were_read_before_are_not_said_again()
+    {
+        ChatMessage fun = new("M", "have fun", "English", ""), o7 = new("M", "o7", "English", ""), ciao = new("Bo", "ciao", "Italian", "bye"), more = new("Bo", "a domani", "Italian", "see you tomorrow");
+        var h = new ChatHistory();
+        Assert.Equal(3, h.Add([fun, o7, ciao]).Count);
+        Assert.Empty(h.Add([fun, o7, ciao], onlyNew: true));
+        Assert.Equal([more], h.Add([o7, ciao, more], onlyNew: true));
+        Assert.Equal([more], h.Add([more], onlyNew: true));                   // one line alone can be said twice
+    }
+
     [Fact]
     public void What_is_typed_and_where_the_bar_begins_do_not_make_the_chat_new()
     {
@@ -596,7 +653,10 @@ public class ChatTests
     private static readonly SKTypeface Letters = SKTypeface.FromFamilyName("sans-serif") ?? SKTypeface.Default;
 
     /// <summary>A dim scene of soft shapes and crossing branches, moved by some pixels, with lines of chat on it.</summary>
-    private static GrayImage Picture(int scene, params string[] lines)
+    private static GrayImage Picture(int scene, params string[] lines) => Picture(scene, lines, [], 0);
+
+    /// <param name="washed">Lines with something bright behind them, beginning at this place.</param>
+    private static GrayImage Picture(int scene, string[] lines, int[] washed, int at)
     {
         const int w = 520, h = 240;
         using var b = new SKBitmap(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque);
@@ -612,6 +672,8 @@ public class ChatTests
             c.DrawLine(x, y, x + random.Next(-90, 90), y + random.Next(-90, 90), paint);
         }
         using var font = new SKFont(Letters, 17);
+        paint.Color = new SKColor(205, 205, 205);
+        foreach (var i in washed) c.DrawRect(at, h - 14 - (lines.Length - 1 - i) * 25 - 18, 26, 25, paint);
         paint.Color = new SKColor(215, 215, 215);
         for (var i = 0; i < lines.Length; i++) c.DrawText(lines[i], 12, h - 14 - (lines.Length - 1 - i) * 25, SKTextAlign.Left, font, paint);
         c.Flush();

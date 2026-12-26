@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.2 - 2026-12-26
+
+- Fixed: the same messages came up again and again, in the game and in the list of translated messages, when something bright moved behind the chat. Somebody who really says "gg" twice still shows twice.
+
 ## 0.20.1 - 2026-12-24
 
 - Changed: Ctrl+Alt+T now turns the chat translation on or off, just like the box "Translate the chat". In the game a short note says which. Before, it only hid the translations, did not say so, and seemed to do nothing when there were none to hide.
