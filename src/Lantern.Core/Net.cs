@@ -36,6 +36,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
     public const string Callouts = "hens333.com";
     public const string Relay = "ntfy.sh";
     public const string News = "dbd.tricky.lol";
+    public const string Reports = "www.ibemeowing.xyz";
     public const string Releases = "api.github.com";
     public const string ReleaseFiles = "release-assets.githubusercontent.com";
 
@@ -46,6 +47,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
         [Callouts] = "Download callout maps",
         [Relay] = "Lobby (encrypted)",
         [News] = "Shrine, events and perks",
+        [Reports] = "Send a bug report",
         [Releases] = "Look for an update",
         [ReleaseFiles] = "Download an update",
     };

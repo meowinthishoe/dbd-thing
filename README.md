@@ -69,7 +69,7 @@ Lantern knows the map names and menus only in English. For another language, ope
 
 ## Is it safe?
 
-**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
+**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
 
 **For your account.** Lantern never opens the game's process, reads its memory, changes its files, or reads or sends any input. It copies parts of the visible screen, like a screenshot, and draws its own window. The tests check this on the source and on the finished program, and no release is made if they fail.
 
@@ -102,7 +102,9 @@ The list of perks comes from dbd.tricky.lol too, when you first ask for it or ro
 
 On the **Settings** page you can let Lantern start with Windows (also hidden), keep it running as an icon next to the clock when you close the window, change the shortcuts, and choose the folders for the settings and the pictures.
 
-If something does not work, **Copy problem report** at the bottom of that page copies the version, your settings, the last words read from the game and the last errors. It is only copied, never sent, and holds no pictures, keys or invite codes. The words can include names of players, so look at it before you pass it on.
+If something does not work, write what went wrong at the bottom of that page and press **Report a problem**. With **Send bug reports** switched on, the report goes through www.ibemeowing.xyz to the maker of Lantern on Discord, and Lantern says whether it arrived. The switch is off at first: then nothing is sent, and the report is only copied. It holds what you typed, the versions of Lantern and Windows, and what you did in Lantern in the last 20 minutes (10 or 5 if that is more than 12 lines or about 900 characters): the buttons, pages, shortcuts and maps you used, with connections that failed and errors. Nothing else you typed, no chat and no pictures are in it. That list is kept in memory only. Lantern takes out keys, links to webhooks, file paths and the names it knows (yours in Windows, those in the lobby and the 1v1). It can't recognise everything, so do not type a password.
+
+For more details, **Copy problem report** below it copies the version, your settings, the last words read from the game and the last errors. It is only copied, never sent, and holds no pictures, keys or invite codes. The words can include names of players, so look at it before you pass it on.
 
 ## Updates
 

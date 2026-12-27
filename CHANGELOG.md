@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0 - 2026-12-27
+
+- New: "Report a problem" at the bottom of the Settings page. Write what went wrong, and it is sent to the maker of Lantern. Sending is off until you switch on "Send bug reports"; until then the report is only copied. It also holds what you did in Lantern in the last 20 minutes, like the buttons you pressed. What gets sent is written next to the switch.
+
 ## 0.20.2 - 2026-12-26
 
 - Fixed: the same messages came up again and again, in the game and in the list of translated messages, when something bright moved behind the chat. Somebody who really says "gg" twice still shows twice.

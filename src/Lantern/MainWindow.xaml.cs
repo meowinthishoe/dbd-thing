@@ -81,6 +81,32 @@ public partial class MainWindow : Window
     private bool _quitting;
     private CancellationTokenSource? _download;
 
+    static MainWindow()
+    {
+        // for all of the window at once, and before the click does its work
+        EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase), System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((s, _) => NoteClick((System.Windows.Controls.Primitives.ButtonBase)s)));
+        EventManager.RegisterClassHandler(typeof(ComboBox), System.Windows.Controls.Primitives.Selector.SelectionChangedEvent, new SelectionChangedEventHandler((s, _) => NotePick((ComboBox)s)));
+        EventManager.RegisterClassHandler(typeof(Slider), System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, new System.Windows.Controls.Primitives.DragCompletedEventHandler((s, _) => NoteOn((Slider)s, $"moved {((Slider)s).Name}")));
+    }
+
+    private static void NoteOn(DependencyObject on, string what) { if (GetWindow(on) is MainWindow window) window._engine.Note(what); }
+
+    /// <summary>Only the name a button has in the program, or words written there: a bound text can be a phrase or a player.</summary>
+    private static void NoteClick(System.Windows.Controls.Primitives.ButtonBase button)
+    {
+        if (button.Name == nameof(ProblemButton)) return;
+        // parts of a combo box or a scroll bar are buttons, too
+        if (button.TemplatedParent is Control) return;
+        var name = button.Name.Length > 0 ? button.Name : button.Content is string text && !System.Windows.Data.BindingOperations.IsDataBound(button, ContentControl.ContentProperty) ? $"\"{text}\"" : "one in a list";
+        NoteOn(button, button is System.Windows.Controls.Primitives.ToggleButton box ? $"{name} {(box.IsChecked == true ? "on" : "off")}" : "clicked " + name);
+    }
+
+    /// <summary>Only by the user, not when the window is filled. The choice itself only where it is one of a few fixed ones.</summary>
+    private static void NotePick(ComboBox box)
+    {
+        if (box.IsKeyboardFocusWithin || box.IsDropDownOpen) NoteOn(box, $"{box.Name} {(box.SelectedItem is ComboBoxItem { Tag: string tag } ? "set to " + tag : "changed")}");
+    }
+
     public MainWindow(string home)
     {
         InitializeComponent();
@@ -327,6 +353,11 @@ public partial class MainWindow : Window
     private nint Hook(nint window, int message, nint w, nint l, ref bool handled)
     {
         if (message != Native.WmHotKey) return 0;
+        _engine.Note("shortcut: " + (int)w switch
+        {
+            MapKey => "map", ChatKey => "chat translation", SearchKeyId => "search", ReplyKeyId => "reply", DuelKey => "1v1 clock", DuelSwitchKey => "1v1 other player",
+            DuelClearKey => "1v1 clear", DuelUndoKey => "1v1 undo", BigMapKey => "large map", >= PhraseKey and < PhraseKey + Phrases.Most => "a quick phrase", _ => "a timer",
+        });
         if (w == MapKey) _engine.ToggleMap();
         if (w == ChatKey) SwitchChat(!_engine.Settings.ChatOn);
         if (w == SearchKeyId) OpenSearch();
@@ -405,6 +436,7 @@ public partial class MainWindow : Window
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
         UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, TimersPage, PerksPage, SettingsPage, SafetyPage, UpdatesPage];
+        if (page >= 0 && page < pages.Length) _engine.Note("page " + pages[page].GetValue(NameProperty));
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -734,6 +766,7 @@ public partial class MainWindow : Window
         NewsBox.IsChecked = s.NewsOn;
         Pick(StyleBox, s.MapStyle);
         NamesBox.IsChecked = s.MapNames;
+        SendReportsBox.IsChecked = s.SendReports;
         LookBoxUpdates.IsChecked = s.LookForUpdates;
         TrayBox.IsChecked = s.CloseToTray;
         LendKeysBox.IsChecked = s.LendKeys;
@@ -808,6 +841,8 @@ public partial class MainWindow : Window
         s.HideInMenus = HideMenusBox.IsChecked == true;
         s.HideOldLayouts = HideOldBox.IsChecked == true;
         s.MapNames = NamesBox.IsChecked == true;
+        s.SendReports = SendReportsBox.IsChecked == true;
+        if (!s.SendReports) _engine.StopBugReport();
         s.LookForUpdates = LookBoxUpdates.IsChecked == true;
         s.CloseToTray = TrayBox.IsChecked == true;
         s.LendKeys = LendKeysBox.IsChecked == true;
@@ -1974,6 +2009,31 @@ public partial class MainWindow : Window
         ReportText.Visibility = Visibility.Visible;
         try { Clipboard.SetText(ReportText.Text); ReportButton.Content = "Copied. Copy again"; }
         catch (System.Runtime.InteropServices.ExternalException) { ReportButton.Content = "Mark the text below and press Ctrl+C"; }
+    }
+
+    private async void ProblemClicked(object sender, RoutedEventArgs e) => await ReportProblem();
+
+    /// <summary>Sent when that is switched on, otherwise only copied. The text stays until it has arrived.</summary>
+    internal async Task ReportProblem()
+    {
+        var typed = ProblemBox.Text;
+        if (string.IsNullOrWhiteSpace(typed)) { ProblemNote.Text = "Write what went wrong first."; ProblemBox.Focus(); return; }
+        var report = _engine.MakeBugReport(typed, Current.ToString());
+        if (!_engine.Settings.SendReports)
+        {
+            try { Clipboard.SetText(report.Text()); ProblemNote.Text = "Sending is off, so nothing was sent. The report is copied: paste it wherever you like."; }
+            catch (System.Runtime.InteropServices.ExternalException) { ProblemNote.Text = "Sending is off, so nothing was sent. It could not be copied either, because another program holds the clipboard. Try again."; }
+            return;
+        }
+        ProblemButton.IsEnabled = false;
+        ProblemNote.Text = "Sending…";
+        try
+        {
+            var problem = await _engine.SendBugReport(report);
+            ProblemNote.Text = problem is null ? "Your report has arrived. Thank you!" : $"Not sent: {problem} Your text is still here.";
+            if (problem is null && ProblemBox.Text == typed) ProblemBox.Clear();
+        }
+        finally { ProblemButton.IsEnabled = true; }
     }
 
     // ---------------------------------------------------------------- settings page

@@ -623,6 +623,28 @@ internal static class SelfTest
             return "copied";
         });
 
+        await Check("bug report is only copied while sending is off", async () =>
+        {
+            main.ShowPage(1);
+            main.ShowPage(7);
+            main.TrayBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Need(!main.Engine.Settings.SendReports && main.SendReportsBox.IsChecked == false, "sending is on");
+            main.ProblemBox.Clear();
+            await main.ReportProblem();
+            Need(main.ProblemNote.Text.StartsWith("Write", StringComparison.Ordinal), "empty: " + main.ProblemNote.Text);
+            main.ProblemBox.Text = $@"no map in C:\Users\{Environment.UserName}\x.png";
+            await main.ReportProblem();
+            var copied = Clipboard.GetText();
+            File.WriteAllText(Path.Combine(folder, "bug-report.txt"), copied);
+            Need(copied.StartsWith("Lantern app bug report: no map in …", StringComparison.Ordinal) && copied.Contains("System: Windows ", StringComparison.Ordinal), copied);
+            Need(!copied.Contains(Environment.UserName, StringComparison.OrdinalIgnoreCase), "the user's name is in it");
+            Need(copied.Contains("page MapsPage", StringComparison.Ordinal) && copied.Contains("TrayBox off", StringComparison.Ordinal), "no actions: " + copied);
+            Need(main.ProblemNote.Text.StartsWith("Sending is off", StringComparison.Ordinal) && main.ProblemBox.Text.Length > 0, main.ProblemNote.Text);
+            Need(main.Engine.Log.Snapshot().All(c => c.Host != GuardedHandler.Reports), "something was sent");
+            main.ProblemBox.Clear();
+            return "nothing sent";
+        });
+
         await Check("reply", async () =>
         {
             game!.WindowState = WindowState.Minimized;

@@ -86,6 +86,7 @@ internal sealed class Engine : IDisposable
 
     public void Start()
     {
+        Note("Lantern started");
         _ = Loop(MapEvery, MapLook);
         _ = Loop(ChatEvery, ChatLook);
         _ = Loop(TimeSpan.FromSeconds(1), () =>
@@ -173,12 +174,14 @@ internal sealed class Engine : IDisposable
     private int _outside;                  // looks with the map up and no menu
     private bool SeenOutside => _outside >= 5;                  // that was a match: once a menu comes, it is over
     private bool _busyReading;
+    private bool _gameThere;
 
     private async Task MapLook()
     {
         var game = GameWindow.Find();
         var there = game is not null || GameWindow.Exists();
         GameInFront = game is { InFront: true };
+        if (there != _gameThere) Note((_gameThere = there) ? "game found" : "game closed");
         GameSeen?.Invoke(there);
         Place(game);
         if (_busyReading) return;
@@ -241,13 +244,14 @@ internal sealed class Engine : IDisposable
                     Lobby?.MatchOver();                         // also when this player had hidden the map or keeps it in menus
                 }
             }
+            if (_scene.Now != before) Note("screen: " + _scene.Now);
             var begins = before != Scene.Kind.Match && _scene.Now == Scene.Kind.Match;
             if (!SeenOutside) _outside = _scene.Now != Scene.Kind.Menu && _mapShown && !signs.Button && !signs.MainMenu ? _outside + 1 : 0;
 
             if (Settings.AutoMap && map is not null && !(map.Id == _dismissed.Id && DateTime.Now < _dismissed.Until))
             {
                 var other = !_mapShown || map.Id != _map?.Id;
-                if (other) ShowMap(map);
+                if (other) { Note("map read: " + map.Name); ShowMap(map); }
                 if (other || begins) Lobby?.Pick(map, byHand: false);       // the picture may be up already, picked by hand or kept from before
             }
             Place(GameWindow.Find());
@@ -356,6 +360,7 @@ internal sealed class Engine : IDisposable
 
     public void HideMap(bool byUser)
     {
+        if (_mapShown) Note(byUser ? "map hidden" : "map hidden after the match");
         if (byUser && _map is not null) _dismissed = (_map.Id, DateTime.Now.AddSeconds(45));
         _mapShown = _big = false;
         _previewUntil = default;
@@ -402,6 +407,7 @@ internal sealed class Engine : IDisposable
     /// <summary>A click or the search: shown here and in the lobby.</summary>
     public void PickMap(MapInfo map)
     {
+        Note("map picked: " + map.Name);
         _scene.Asked(DateTime.Now);
         PreviewMap(map);
         Lobby?.Pick(map, byHand: true);
@@ -686,11 +692,12 @@ internal sealed class Engine : IDisposable
         // the listener is made and closed with the lobby: without one there is no connection to the relay
         var lobby = new Lobby(invite, Settings.PlayerName, host, wire ?? new Relay(_http, GuardedHandler.CreateListener(Log), invite.Channel), back: back);
         Lobby = lobby;
-        lobby.Changed += () => _ui.BeginInvoke(() => { if (Lobby == lobby) { KeepSeat(); LobbyChanged?.Invoke(); } });
+        lobby.Changed += () => _ui.BeginInvoke(() => { if (Lobby == lobby) { NoteLobby(lobby); KeepSeat(); LobbyChanged?.Invoke(); } });
         lobby.MapPicked += (map, by) => _ui.BeginInvoke(() =>
         {
             if (Lobby != lobby || (_mapShown && _map?.Id == map.Id)) return;
             _scene.Asked(DateTime.Now);
+            Note("map from the lobby: " + map.Name);
             ShowMap(map);
         });
         lobby.DuelChanged += () => _ui.BeginInvoke(() =>
@@ -705,6 +712,13 @@ internal sealed class Engine : IDisposable
         if (host && CurrentMap is { } now) lobby.Pick(now, byHand: false);
         KeepSeat();
         LobbyChanged?.Invoke();
+    }
+
+    private string _lobbyNoted = "";
+    private void NoteLobby(Lobby lobby)
+    {
+        var now = $"lobby: {lobby.Status}, {lobby.Players.Count} players, {(lobby.Online ? "connected" : "not connected")}";
+        if (now != _lobbyNoted) Note(_lobbyNoted = now);
     }
 
     /// <summary>Into the lobby this player was in when Lantern was closed. Nobody leaves a lobby by closing Lantern.</summary>
@@ -747,6 +761,8 @@ internal sealed class Engine : IDisposable
         DuelShared = false;
         _namesDue = null;
         _leaving = lobby.LeaveAsync();
+        Note("lobby left");
+        _lobbyNoted = "";
         Settings.Seat = null;
         SaveSoon();
         LobbyChanged?.Invoke();
@@ -820,12 +836,10 @@ internal sealed class Engine : IDisposable
     /// <summary>Text the user copies and passes on. It goes nowhere by itself.</summary>
     public string MakeReport(string version)
     {
+        var errors = Errors();
         var game = GameWindow.Find();
         var screen = PrimaryScreen();
         var s = Settings;
-        var errors = "";
-        try { errors = File.ReadAllText(Path.Combine(Places.Home, "errors.txt")); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         (string, string)[] facts =
         [
             ("Lantern", version), ("Windows", Environment.OSVersion.Version.ToString()), ("Main screen", $"{screen.Width} x {screen.Height}"),
@@ -838,9 +852,40 @@ internal sealed class Engine : IDisposable
             ("1v1 and timers", $"{s.DuelOn} with {s.DuelPlayers} players, {s.TimersOn}"),
             ("Picture of the game", _visible switch { true => "seen", false => "black", _ => "not looked at" }),
         ];
-        return Report.Make(facts, _recent.Lines, Log.Snapshot().Take(10), errors,
-            [Vault.Open(s.GeminiKey), Vault.Open(s.ClaudeKey), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Lobby?.Invite.Code ?? ""]);
+        return Report.Make(facts, _recent.Lines, Log.Snapshot().Take(10), errors, [.. Secrets(), Environment.UserName]);
     }
+
+    private string Errors()
+    {
+        try { return File.ReadAllText(Path.Combine(Places.Home, "errors.txt")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    private string[] Secrets() =>
+        [Vault.Open(Settings.GeminiKey), Vault.Open(Settings.ClaudeKey), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Lobby?.Invite.Code ?? "", Lobby?.Invite.Channel ?? ""];
+
+    /// <summary>What the user wrote, with what was done in Lantern in the last minutes. Of what is read from the game only the name of the map can be in it.</summary>
+    public BugReport MakeBugReport(string what, string version) =>
+        new(what, version, BugReport.Windows(Environment.OSVersion.Version), BugReport.LogLines(_actions.Snapshot(), Log.Snapshot(), Errors()), DateTime.Now, Secrets(),
+            [Environment.UserName, Environment.MachineName, Settings.PlayerName, .. Settings.DuelNames, .. Lobby?.Players.Select(p => p.Name) ?? []]);
+
+    private readonly ActionLog _actions = new();
+
+    /// <param name="what">Only fixed words and names of maps: it can end up in a bug report.</param>
+    public void Note(string what) => _actions.Add(DateTime.Now, what);
+
+    private CancellationTokenSource? _sending;
+
+    /// <returns>null when it arrived, otherwise what to tell the user.</returns>
+    public async Task<string?> SendBugReport(BugReport report)
+    {
+        using var sending = _sending = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        try { return await report.SendAsync(_http, Settings, sending.Token); }
+        finally { _sending = null; }
+    }
+
+    /// <summary>The switch was turned off while one was on its way.</summary>
+    public void StopBugReport() => _sending?.Cancel();
 
     /// <summary>The user switched the translation on or off, maybe in the middle of the game: said there for a moment.</summary>
     public void ChatSwitched()
@@ -952,6 +997,7 @@ internal sealed class Engine : IDisposable
             if (e.Problem is not (TranslateProblem.Refused or TranslateProblem.BadAnswer)) _watch.TakeBack();
             if (round != _round) return;                        // another key or service by now
             _trouble = e.Message;
+            Note("translation: " + e.Message);
             PictureSent?.Invoke(shot, e.Message);
             if (e.Problem is TranslateProblem.BadKey or TranslateProblem.BadModel) _keyProblem = e.Message;
             else Budget.Refused(DateTime.Now, e.RetryAfter);
