@@ -581,6 +581,13 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Something does not work?" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+              <CheckBox x:Name="SendReportsBox" Content="Send bug reports" Click="SettingClicked"/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="28,0,0,14" Text="While this is off, nothing is sent. While it is on, a report goes out only when you press Report a problem. It goes through www.ibemeowing.xyz to the maker of Lantern on Discord and holds what you typed, the versions of Lantern and Windows, and what you did in Lantern in the last 20 minutes, or 10 or 5 if that is too much: the buttons, pages, shortcuts and maps you used, with connections that failed and errors. Nothing else you typed, no chat and no pictures are in it. Lantern takes out keys, links to webhooks, file paths and the names it knows, but do not type a password or anything else private."/>
+              <TextBlock Text="What went wrong? (up to 300 characters)" Style="{StaticResource Label}" Margin="0,0,0,6"/>
+              <TextBox x:Name="ProblemBox" MaxLength="300" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="160" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10" AutomationProperties.Name="What went wrong"/>
+              <Button x:Name="ProblemButton" Content="Report a problem" Style="{StaticResource Main}" Click="ProblemClicked" HorizontalAlignment="Left"/>
+              <TextBlock x:Name="ProblemNote" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Margin="0,8,0,18" AutomationProperties.LiveSetting="Polite"/>
+              <TextBlock Text="More details, only to copy" Style="{StaticResource Label}" Margin="0,0,0,4"/>
               <TextBlock Style="{StaticResource Body}" Margin="0,0,0,12" Text="Copies the version, your settings, the last words read from the game and the last errors, for you to pass on. It is not sent anywhere. There are no pictures, keys or invite codes in it, but the words can hold names of players or a line of the chat: have a look before you pass it on."/>
               <Button x:Name="ReportButton" Content="Copy problem report" Click="ReportClicked" HorizontalAlignment="Left"/>
               <TextBox x:Name="ReportText" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Problem report"/>
@@ -609,7 +616,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Every connection since start" Style="{StaticResource H2}"/>
-              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, and for updates api.github.com and release-assets.githubusercontent.com."/>
+              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, and for updates api.github.com and release-assets.githubusercontent.com."/>
               <TextBlock x:Name="NoNet" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Text="None so far."/>
               <ItemsControl x:Name="NetList"><ItemsControl.ItemTemplate><DataTemplate>
                 <TextBlock Style="{StaticResource Body}" FontSize="13" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>

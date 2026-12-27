@@ -25,6 +25,8 @@ public sealed class Settings
 
     public bool NewsOn { get; set; }                           // the shrine and the events: asks one more site, so only when wanted
 
+    public bool SendReports { get; set; }                      // a bug report may be sent; until then it is only copied
+
     // Perks, by their names
     public List<string> PerksMissing { get; set; } = [];       // the player does not have them: never rolled
     public List<string> PerksWanted { get; set; } = [];        // said when one is in the shrine
