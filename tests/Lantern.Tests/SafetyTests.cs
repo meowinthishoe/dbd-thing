@@ -14,9 +14,12 @@ public partial class SafetyTests
     /// <summary>The complete list of Windows functions the program may call directly.</summary>
     private static readonly string[] AllowedCalls =
     [
-        "ClientToScreen", "FindWindowExW", "GetClientRect", "GetForegroundWindow", "GetWindowLongPtrW", "GetWindowTextW", "IsIconic",
+        "ClientToScreen", "FindWindowExW", "GetClientRect", "GetForegroundWindow", "GetWindowLongPtrW", "GetWindowTextW", "GetWindowThreadProcessId", "IsIconic",
         "RegisterHotKey", "SetWindowLongPtrW", "SetWindowPos", "UnregisterHotKey",
     ];
+
+    /// <summary>And those of the small program with administrator rights: Windows' own counting of packets, on and off.</summary>
+    private static readonly string[] AllowedForWatching = ["CloseTrace", "ControlTraceW", "EnableTraceEx2", "OpenTraceW", "ProcessTrace", "StartTraceW"];
 
     private static readonly string[] Forbidden =
     [
@@ -44,9 +47,10 @@ public partial class SafetyTests
     public void Direct_calls_into_Windows_are_exactly_the_known_ones()
     {
         var found = Sources().SelectMany(s => Import().Matches(s.Text).Select(m => (s.Name, Call: m.Groups[1].Value))).ToList();
-        Assert.All(found, f => Assert.Equal("Native.cs", f.Name));
-        Assert.Equal(AllowedCalls, found.Select(f => f.Call).Order(StringComparer.Ordinal));
-        Assert.Equal(AllowedCalls.Length, Sources().Sum(s => s.Text.Split("[DllImport(").Length - 1));
+        Assert.Equal(AllowedCalls, found.Where(f => f.Name == "Native.cs").Select(f => f.Call).Order(StringComparer.Ordinal));
+        Assert.Equal(AllowedForWatching, found.Where(f => f.Name == "Watch.cs").Select(f => f.Call).Order(StringComparer.Ordinal));
+        Assert.Equal(AllowedCalls.Length + AllowedForWatching.Length, found.Count);
+        Assert.Equal(found.Count, Sources().Sum(s => s.Text.Split("[DllImport(").Length - 1));
     }
 
     [Fact]
@@ -71,9 +75,9 @@ public partial class SafetyTests
     public void The_finished_program_imports_only_the_known_functions()
     {
         if (Environment.GetEnvironmentVariable("LANTERN_PROGRAM") is not { Length: > 0 } folder) return;
-        var imports = new List<string>();
-        foreach (var file in new[] { "Lantern.dll", "Lantern.Core.dll", "Lantern.Servers.dll" })
+        foreach (var (file, allowed) in new[] { ("Lantern.dll", AllowedCalls), ("Lantern.Core.dll", []), ("Lantern.Servers.dll", AllowedForWatching) })
         {
+            var imports = new List<string>();
             using var pe = new PEReader(File.OpenRead(Path.Combine(folder, file)));
             var md = pe.GetMetadataReader();
             foreach (var h in md.MethodDefinitions)
@@ -83,8 +87,8 @@ public partial class SafetyTests
             }
             foreach (var r in md.MemberReferences)
                 Assert.DoesNotContain(md.GetString(md.GetMemberReference(r).Name), Forbidden);
+            Assert.Equal(allowed, imports.Order(StringComparer.Ordinal));
         }
-        Assert.Equal(AllowedCalls, imports.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -111,7 +115,7 @@ public partial class SafetyTests
         var servers = Sources().Single(s => s.Name == "ServersPage.cs").Text;
         Assert.Single(Regex.Matches(servers, @"new ProcessStartInfo\("));
         Assert.Contains("new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, \"Lantern.Servers.exe\"))", servers);
-        Assert.Equal(["RunServers(\"apply\", file)", "RunServers(\"off\")", "RunServers(params string[] order)"], Regex.Matches(servers, @"RunServers\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
+        Assert.Equal(["RunServers(\"apply\", file)", "RunServers(\"off\")", "RunServers(\"watch\", name)", "RunServers(params string[] order)"], Regex.Matches(servers, @"RunServers\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
         Assert.Single(starts, s => s.Item2 == "using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, \"ipconfig.exe\"), \"/flushdns\") { UseShellExecute = false, CreateNoWindow = true });");
         Assert.Single(starts, s => s.Item2 == "try { Process.Start(new ProcessStartInfo(what) { UseShellExecute = true }); }");
         var window = Sources().Single(s => s.Name == "MainWindow.xaml.cs").Text;
@@ -136,12 +140,12 @@ public partial class SafetyTests
     {
         var manifests = Directory.GetFiles(Path.Combine(Root(), "src"), "app.manifest", SearchOption.AllDirectories).Where(f => File.ReadAllText(f).Contains("level=\"requireAdministrator\""));
         Assert.Equal(Path.Combine(Root(), "src", "Lantern.Servers", "app.manifest"), Assert.Single(manifests));
-        // that one stays small enough to read: no network, no packages, nothing of Lantern but the list of regions
+        // that one stays small enough to read: no network, no packages, nothing of Lantern but the list of regions and the reading of what Windows says about packets
         var project = File.ReadAllText(Path.Combine(Root(), "src", "Lantern.Servers", "Lantern.Servers.csproj"));
         Assert.DoesNotContain("PackageReference", project);
         Assert.DoesNotContain("ProjectReference", project);
-        Assert.Equal(["../Lantern.Core/ServerBlock.cs"], Regex.Matches(project, "Compile Include=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
-        Assert.All(new[] { "Program.cs", "ServerBlock.cs" }, f => Assert.DoesNotContain("Http", Sources().Single(s => s.Name == f).Text));
+        Assert.Equal(["../Lantern.Core/ServerBlock.cs", "../Lantern.Core/ServerTraffic.cs"], Regex.Matches(project, "Compile Include=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
+        Assert.All(new[] { "Program.cs", "Watch.cs", "ServerBlock.cs", "ServerTraffic.cs" }, f => Assert.DoesNotContain("Http", Sources().Single(s => s.Name == f).Text));
         Assert.Contains("level=\"asInvoker\" uiAccess=\"false\"", File.ReadAllText(Path.Combine(Root(), "src", "Lantern", "app.manifest")));
         Assert.Contains("RequestExecutionLevel user", File.ReadAllText(Path.Combine(Root(), "installer", "lantern.nsi")));
     }

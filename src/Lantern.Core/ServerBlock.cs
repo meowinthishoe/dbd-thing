@@ -11,7 +11,8 @@ public sealed record ServerRegion(string Code, string Name, string Part, string[
 /// <param name="Allowed">Codes of the regions the game may use.</param>
 /// <param name="Programs">The game's programs, for the firewall. Empty leaves the firewall alone.</param>
 /// <param name="Ranges">Addresses of the other regions, like 3.5.140.0/22.</param>
-public sealed record ServerJob(string[] Allowed, string[] Programs, string[] Ranges);
+/// <param name="Relays">Addresses in between, through which a match in another region can run.</param>
+public sealed record ServerJob(string[] Allowed, string[] Programs, string[] Ranges, string[]? Relays = null);
 
 /// <param name="Allowed">Regions without a blocked name.</param>
 /// <param name="Firewall">The rules were made, too.</param>
@@ -159,6 +160,7 @@ public static class ServerBlock
         if (job is not { Allowed: { Length: > 0 } allowed, Programs: { Length: <= 10 } programs, Ranges: { Length: <= 20000 } ranges }) return null;
         if (Known(allowed).Length != allowed.Length) return null;
         if (programs.Any(p => p is null || !IsGame(p)) || ranges.Any(r => Range(r) is null)) return null;
+        if (job.Relays is { } relays && (relays.Length is 0 or > 2000 || relays.Any(r => Range(r) is null))) return null;
         return programs.Length > 0 && ranges.Length == 0 ? null : job;      // no addresses would mean all of them
     }
 

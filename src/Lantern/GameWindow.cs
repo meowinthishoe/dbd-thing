@@ -20,6 +20,9 @@ internal sealed record GameWindow(PixelRect Bounds, bool InFront)
     /// <summary>The game is there, maybe minimized.</summary>
     public static bool Exists() => Handle() != 0;
 
+    /// <summary>The number Windows gave the game, 0 while it is not there.</summary>
+    public static uint Number() { uint number = 0; if (Handle() is not 0 and var window) _ = Native.GetWindowThreadProcessId(window, out number); return number; }
+
     private static nint Handle()
     {
         if (Stand != 0) return Stand;

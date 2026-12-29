@@ -7,8 +7,8 @@ A small Windows helper for Dead by Daylight. It does six things:
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
 - **1v1 clocks.** Two clocks and a score at the top of the game, off until you switch them on. You start and stop them with a key; nothing is read from the game for it. In a lobby, both players can share them.
 - **Timers.** Up to 12 countdowns you start with a key, with a list of perks to pick from, also off until you switch them on.
-- **Overlays for streams and matches.** Streaks, scores, tournaments, a countdown, wheels, a crosshair: 15 of them in ten themes. All off until you switch them on.
-- **Servers.** Pick the regions you want to play in; the game cannot reach the others.
+- **Overlays for streams and matches.** Streaks, scores, tournaments, a countdown, wheels, a crosshair: 15 of them in 25 themes. All off until you switch them on.
+- **Servers.** Pick the regions you want to play in; the game cannot reach the others. Shows the ping, the queue times and the server you play on.
 
 You can also find a map by typing a few letters and pressing Enter, and drag the overlay anywhere, resize it, turn it or make it see-through.
 
@@ -71,7 +71,9 @@ The **Overlays** page has 15 overlays for streams, streaks and matches:
 
 Pick one in the list, tick **On the screen**, and drag it to its place. **Lock it** makes clicks go through to the game. You count with the buttons on the page or with keys you pick; there are none until you do. **Undo** takes back the last step.
 
-Each overlay can have one of ten themes, a colour of your own, and any size. For OBS, add a **Window Capture** and pick the window called "Lantern" with the name of the overlay.
+Each overlay can have one of 25 themes, a colour of your own, and any size. The picture of the killer or survivor goes with it; you can switch it off or pick your own. The pictures are downloaded from deadbydaylight.wiki.gg when an overlay shows them. The 1v1 clocks have eight looks and the timers four.
+
+Everything is drawn by the processor, without the graphics card and without a browser inside. For OBS, add a **Window Capture** and pick the window called "Lantern" with the name of the overlay.
 
 Lantern cannot know what it does not read: world records, the rank on a ladder and the results of a match are typed or counted by you. The crosshair is only drawn on the screen, but nobody outside Behaviour can promise that one is allowed.
 
@@ -85,21 +87,25 @@ Lantern knows the map names and menus only in English. For another language, ope
 
 ## Servers
 
-On the **Servers** page you tick the regions you want to play in and press **Apply**. The game then takes the nearest one of those. **Measure the ping** shows how far away each region is, and **Allow all again** puts everything back. Close the game before you change something here.
+On the **Servers** page you tick the regions you want to play in and press **Apply**. The game then takes the nearest one of those. **Ping and queue times** shows how far away each region is and how long killers and survivors wait there (from [Dead by Queue](https://deadbyqueue.com)), and **Allow all again** puts everything back. Close the game before you change something here.
 
 It works by lines in the hosts file of Windows, which send the names of the other regions nowhere. With **Also block the others in the Windows firewall** (on at first) there are also rules for Dead by Daylight, because the game can otherwise still end up elsewhere now and then. For these Lantern looks for the game in the usual folders of Steam, Epic and Xbox; if it is somewhere else, pick the folder once.
 
-Windows asks for administrator rights each time, because these two things belong to the administrator. Lantern itself never has them: a small program of its own, `Lantern.Servers.exe`, does this one step and ends. It takes only regions, addresses and programs of the game that it knows. The regions stay blocked while Lantern is closed. Uninstalling Lantern allows them all again.
+Many matches run through a relay of Amazon since 2026, which hides where the server is. **Also block Amazon's relays in those regions** (on at first) blocks the ones in the regions you did not pick, too. Where they stand is an estimate. If no match starts any more, untick this first.
+
+**Show my server** tells which region you play in, on the page and, if you like, over the game when a match starts. Behind a relay it is an estimate, and Lantern says so. Only an administrator may see which addresses a program talks to, so Windows asks for that. `Lantern.Servers.exe` then runs until you press **Stop** or close Lantern. It sees the addresses and the number of packets, never what is in them, and drops those of other programs.
+
+Windows asks for administrator rights each time, because these two things belong to the administrator. Lantern itself never has them: a small program of its own, `Lantern.Servers.exe`, does this one step and ends (or, for **Show my server**, runs until you stop it). It takes only regions, addresses and programs of the game that it knows. The regions stay blocked while Lantern is closed. Uninstalling Lantern allows them all again.
 
 With few or far regions you may wait longer for a match. It does not work well with a VPN or together with another server blocker; Lantern says so when it finds the lines of one.
 
 ## Is it safe?
 
-**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, Amazon (ip-ranges.amazonaws.com and dynamodb.*region*.amazonaws.com) when you use the Servers page, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
+**For your PC.** Lantern installs for your user only, and starts with Windows only if you switch that on. It can reach only these places: Google (Gemini), Anthropic (Claude), hens333.com for the pictures, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, Amazon (ip-ranges.amazonaws.com and dynamodb.*region*.amazonaws.com) when you use the Servers page, api2.deadbyqueue.com for the queue times there, deadbydaylight.wiki.gg for pictures that an overlay or a timer shows, and GitHub for updates. The Safety page lists every connection it makes. Your key is encrypted by Windows.
 
 **For your account.** Lantern never opens the game's process, reads its memory, changes its files, or reads or sends any input. It copies parts of the visible screen, like a screenshot, and draws its own window. The tests check this on the source and on the finished program, and no release is made if they fail.
 
-The Servers page is the one part that changes something outside Lantern: its own lines in the hosts file and its own firewall rules, only after you press the button and Windows has asked you.
+The Servers page is the one part that changes something outside Lantern: its own lines in the hosts file and its own firewall rules, only after you press the button and Windows has asked you. **Show my server** changes nothing; it uses the packet counting of Windows, not the game.
 
 **What nobody can promise.** Behaviour doesn't publish a list of allowed tools, so no third-party program is 100% ban-proof, this one included. Two things lower the risk further:
 
@@ -164,10 +170,10 @@ On Linux or WSL with the .NET 10 SDK and NSIS (`apt install nsis`), this runs th
 
 To publish a new version, raise `Version` in `Directory.Build.props`, add the same version to the top of `CHANGELOG.md`, and push: GitHub builds the setup, tries it on Windows and adds the release. This needs working GitHub Actions minutes on the account.
 
-`src/Lantern.Core` holds everything that can be tested without Windows. `src/Lantern` is the window, the overlays and the screen reading. `src/Lantern.Servers` is the small program with administrator rights for the Servers page. Every direct call into Windows is in `src/Lantern/Native.cs`.
+`src/Lantern.Core` holds everything that can be tested without Windows. `src/Lantern` is the window, the overlays and the screen reading. `src/Lantern.Servers` is the small program with administrator rights for the Servers page. Every direct call into Windows is in `src/Lantern/Native.cs`, and for the server tracker in `src/Lantern.Servers/Watch.cs`.
 
 ## Credits
 
-Callout pictures by Lethia and diesermerlin, via hens333.com. They belong to their makers and are not stored here; Lantern downloads them to your PC. The ideas come from Fog Scout and Fog Translate by senisinx and DBD Map Overlay by LucaFontanot; how the regions can be picked, and the names of their servers, from [Make Your Choice](https://github.com/crweul/make-your-choice) by crweul. Lantern is written from scratch and contains none of their code.
+Callout pictures by Lethia and diesermerlin, via hens333.com. They belong to their makers and are not stored here; Lantern downloads them to your PC. The ideas come from Fog Scout and Fog Translate by senisinx and DBD Map Overlay by LucaFontanot; how the regions can be picked, and the names of their servers, from [Make Your Choice](https://github.com/crweul/make-your-choice) by crweul. Lantern is written from scratch and contains none of their code. The table of where Amazon's relays stand is from [DBD Server Blocker](https://github.com/steaxss/dbd-blocker) by Merwann (MIT License), as is the idea of how to find the server; the queue times are collected by [Dead by Queue](https://deadbyqueue.com). Pictures of killers, survivors and perks come from the [Dead by Daylight Wiki](https://deadbydaylight.wiki.gg) and belong to Behaviour Interactive and the owners of the licensed characters.
 
 Not connected to Behaviour Interactive. Dead by Daylight is their trademark. Other notices: [THIRD-PARTY.md](THIRD-PARTY.md).

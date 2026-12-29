@@ -12,5 +12,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Lantern.Core/ServerBlock.cs" />
+    <Compile Include="../Lantern.Core/ServerTraffic.cs" />
   </ItemGroup>
 </Project>

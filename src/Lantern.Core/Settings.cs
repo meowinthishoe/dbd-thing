@@ -30,6 +30,8 @@ public sealed class Settings
     // Servers: only what is picked on the page. What is blocked stands in the hosts file.
     public List<string> ServersAllowed { get; set; } = [];     // codes of regions; empty for all
     public bool ServersFirewall { get; set; } = true;
+    public bool ServersRelays { get; set; } = true;            // relays in the other regions, too
+    public bool ServersSay { get; set; } = true;               // the region, in the game, when the tracker finds it
     public string GamePlace { get; set; } = "";                // picked by the user when the game was not found
 
     // Perks, by their names

@@ -68,13 +68,15 @@ jobs:
           Copy-Item "$env:SystemRoot\System32\notepad.exe" $game
           function Servers($words) { $p = Start-Process "$app\Lantern.Servers.exe" -ArgumentList $words -Wait -PassThru; $p.ExitCode }
           $ranges = 0..699 | ForEach-Object { "198.$([Math]::Floor($_ / 256)).$($_ % 256).0/24" }
-          @{ Allowed = @('eu-central-1'); Programs = @($game); Ranges = $ranges } | ConvertTo-Json | Set-Content job.json
+          @{ Allowed = @('eu-central-1'); Programs = @($game); Ranges = $ranges; Relays = @('15.177.0.0/21', '15.177.8.0/21') } | ConvertTo-Json | Set-Content job.json
           $code = Servers 'apply', "$PWD\job.json"
           if ($code) { throw "servers apply: $code" }
           $rules = @(Get-NetFirewallRule -Group 'Lantern servers')
           $rules | Format-List DisplayName, Enabled, Direction, Action | Out-Host
           $covered = ($rules | Get-NetFirewallAddressFilter | ForEach-Object { @($_.RemoteAddress).Count } | Measure-Object -Sum).Sum
-          if ($covered -ne 700) { throw "the firewall rules hold $covered of 700 ranges" }
+          if ($covered -ne 702) { throw "the firewall rules hold $covered of 702 ranges" }
+          $anywhere = @($rules | Get-NetFirewallPortFilter | Where-Object { $_.RemotePort -eq 'Any' }).Count
+          if ($anywhere -ne 1) { throw "$anywhere rules for the relays" }
           if (@($rules | Where-Object { $_.Action -ne 'Block' -or $_.Direction -ne 'Outbound' }).Count) { throw 'a wrong rule' }
           if ((Resolve-DnsName gamelift.us-east-1.amazonaws.com -Type A).IPAddress -ne '0.0.0.0') { throw 'a blocked region is still found' }
           if ((Get-Content $hosts) -match '^0\.0\.0\.0 .*eu-central-1') { throw 'the picked region is blocked' }
@@ -85,6 +87,47 @@ jobs:
           if (Get-NetFirewallRule -Group 'Lantern servers' -ErrorAction SilentlyContinue) { throw 'firewall rules are left' }
           if ((Get-FileHash $hosts).Hash -ne $before) { Get-Content $hosts; throw 'the hosts file is not as before' }
           'servers: ok'
+
+          # the server tracker: hears the packets of the program it is told about, and leaves nothing running
+          function Watching {
+            $name = 'lantern-' + [guid]::NewGuid().ToString('N')
+            $pipe = [IO.Pipes.NamedPipeServerStream]::new($name, 'InOut', 1, 'Byte', 'Asynchronous')
+            $p = Start-Process "$app\Lantern.Servers.exe" -ArgumentList 'watch', $name -PassThru
+            $null = $p.Handle
+            if (-not $pipe.WaitForConnectionAsync().Wait(20000)) { throw "the tracker did not come: $($p.HasExited) $($p.ExitCode)" }
+            $pipe, $p
+          }
+          $pipe, $p = Watching
+          $from = [IO.StreamReader]::new($pipe)
+          $address = ([Net.Dns]::GetHostAddresses('stun.l.google.com') | Where-Object AddressFamily -eq 'InterNetwork')[0].ToString()
+          $udp = [Net.Sockets.UdpClient]::new()
+          $ask = [byte[]](0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42) + [byte[]](1..12)
+          $null = $from.ReadLine()
+          for ($i = 0; $i -lt 30; $i++) { $null = $udp.Send($ask, 20, $address, 19302) }
+          Start-Sleep 2
+          if ($from.ReadLine() + $from.ReadLine()) { throw 'the tracker told something before it knew the program' }
+          $pipe.Write([Text.Encoding]::ASCII.GetBytes("$PID`n"))
+          Start-Sleep 1
+          $told = foreach ($round in 1..5) { for ($i = 0; $i -lt 30; $i++) { $null = $udp.Send($ask, 20, $address, 19302) }; $from.ReadLine() }
+          $told | ForEach-Object { "tracker: $_" }
+          $packets = ($told -split ';' | Where-Object { $_ -match "^$([regex]::Escape($address)) 19302 (\d+)$" } | ForEach-Object { [int]$Matches[1] } | Measure-Object -Sum).Sum
+          if ($packets -lt 60) { throw "the tracker heard $packets packets" }
+          "tracker: $packets packets heard, 150 sent (more than 150: the answers too)"
+          $pipe.Dispose()
+          if (-not $p.WaitForExit(15000)) { throw 'the tracker goes on without Lantern' }
+          if ($p.ExitCode) { throw "tracker: $($p.ExitCode)" }
+          "tracker: $([Math]::Round($p.TotalProcessorTime.TotalMilliseconds)) ms of the processor in all"
+          function Left { logman query 'Lantern servers' -ets *> $null; $LASTEXITCODE -eq 0 }
+          if (Left) { throw 'the tracing goes on' }
+          $pipe, $p = Watching                                  # ended by force, the next step cleans up
+          Start-Sleep 2
+          $p.Kill(); $p.WaitForExit()
+          if (-not (Left)) { throw 'nothing to clean up: this test is wrong' }
+          if (Servers 'off') { throw 'servers off' }
+          if (Left) { throw 'the tracing of a killed tracker goes on' }
+          if ((Servers 'watch', 'spoolss') -ne 4) { throw 'a foreign pipe was not refused' }
+          $global:LASTEXITCODE = 0
+          'tracker: ok'
 
           # the self-test's drawings stand in for the clocks, so that builds do not load them from the site every time
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lantern" | Out-Null

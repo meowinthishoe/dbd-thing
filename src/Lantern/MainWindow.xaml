@@ -569,27 +569,44 @@
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
+              <Grid Margin="0,0,0,4">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="1" Text="Ping" Style="{StaticResource Label}"/><TextBlock Grid.Column="2" Text="Killer waits" Style="{StaticResource Label}"/><TextBlock Grid.Column="3" Text="Survivor waits" Style="{StaticResource Label}"/>
+              </Grid>
               <ItemsControl x:Name="RegionParts"><ItemsControl.ItemTemplate><DataTemplate>
                 <StackPanel Margin="0,0,0,12">
                   <TextBlock Text="{Binding Part}" Style="{StaticResource H2}" Margin="0,0,0,4"/>
                   <ItemsControl ItemsSource="{Binding Rows}">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate><DataTemplate>
-                      <DockPanel Width="215" Margin="0,0,12,0">
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding Ping}" Foreground="{StaticResource Quiet}" FontSize="13" VerticalAlignment="Center"/>
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="100"/><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
                         <CheckBox Content="{Binding Name}" IsChecked="{Binding In, Mode=TwoWay}" Click="RegionClicked"/>
-                      </DockPanel></DataTemplate></ItemsControl.ItemTemplate>
+                        <TextBlock Grid.Column="1" Text="{Binding Ping}" Foreground="{StaticResource Quiet}" FontSize="13" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Text="{Binding Killer}" Foreground="{StaticResource Quiet}" FontSize="13" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="3" Text="{Binding Survivor}" Foreground="{StaticResource Quiet}" FontSize="13" VerticalAlignment="Center"/>
+                      </Grid></DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
               <CheckBox x:Name="ServersFirewallBox" Content="Also block the others in the Windows firewall" Click="ServersFirewallClicked"/>
               <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="28,0,0,12" Text="Without it the game can still end up in another region now and then. The rules are for Dead by Daylight only."/>
+              <CheckBox x:Name="ServersRelaysBox" Content="Also block Amazon's relays in those regions" Click="ServersFirewallClicked"/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="28,0,0,12" Text="Many matches run through a relay, which hides where the server is. Where the relays stand is an estimate. If no match starts, untick this first."/>
               <WrapPanel>
                 <Button x:Name="ServersApplyButton" Content="Apply" Style="{StaticResource Main}" Click="ServersApplyClicked" Margin="0,0,8,8"/>
                 <Button x:Name="ServersOffButton" Content="Allow all again" Click="ServersOffClicked" Margin="0,0,8,8"/>
-                <Button x:Name="ServersPingButton" Content="Measure the ping" Click="ServersPingClicked" Margin="0,0,8,8"/>
+                <Button x:Name="ServersPingButton" Content="Ping and queue times" Click="ServersPingClicked" Margin="0,0,8,8"/>
                 <Button x:Name="GamePlaceButton" Content="Pick the game's folder" Click="GamePlaceClicked" Margin="0,0,0,8"/>
               </WrapPanel>
-              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0" Text="Windows asks for administrator rights for Apply and for Allow all again, because the hosts file and the firewall belong to the administrator. Close the game first. It stays that way when Lantern is closed, until you allow all again."/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0" Text="Windows asks for administrator rights for Apply and for Allow all again, because the hosts file and the firewall belong to the administrator. Close the game first. It stays that way when Lantern is closed, until you allow all again. The queue times are from deadbyqueue.com."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Which server am I on?" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,10"><Ellipse x:Name="WatchDot" Width="9" Height="9" Fill="{StaticResource Quiet}" Margin="0,1,10,0"/><TextBlock x:Name="WatchText" Text="Off" TextWrapping="Wrap" MaxWidth="560" AutomationProperties.LiveSetting="Polite"/></StackPanel>
+              <CheckBox x:Name="ServersSayBox" Content="Say it over the game when a match starts" Click="ServersFirewallClicked"/>
+              <Button x:Name="ServersWatchButton" Content="Show my server" HorizontalAlignment="Left" Click="ServersWatchClicked" Margin="0,8,0,8"/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Text="Windows asks for administrator rights, because only an administrator may see which addresses a program talks to. Lantern sees the addresses and how many packets, never what is in them, and only of Dead by Daylight. The game itself is not touched. It runs until you press Stop or close Lantern."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
@@ -720,19 +737,19 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window" when chat translation, the 1v1 clocks and the timers are off, no overlay of the Overlays page is on, and you gave no key to the large map or a phrase.<LineBreak/>Keeps a picture of the game on this PC only when you press the key you gave to that for a Copycat run.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front, and for the server tracker the number Windows gave the program.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window" when chat translation, the 1v1 clocks and the timers are off, no overlay of the Overlays page is on, and you gave no key to the large map or a phrase.<LineBreak/>Keeps a picture of the game on this PC only when you press the key you gave to that for a Copycat run.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it never does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its shortcuts are reported by Windows; other keys only reach it when you type into its own window.<LineBreak/>Start with Windows unless you switch that on, or run any program except its own update and its own Lantern.Servers.exe, and those only when you click.<LineBreak/>Ask for administrator rights, except on the Servers page: there Lantern.Servers.exe asks for them when you press Apply or Allow all again. It changes only Lantern's own lines in the hosts file of Windows and its own firewall rules, and ends right away.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its shortcuts are reported by Windows; other keys only reach it when you type into its own window.<LineBreak/>Start with Windows unless you switch that on, or run any program except its own update and its own Lantern.Servers.exe, and those only when you click.<LineBreak/>Ask for administrator rights, except on the Servers page: there Lantern.Servers.exe asks for them when you press Apply, Allow all again or Show my server. It changes only Lantern's own lines in the hosts file of Windows and its own firewall rules, and ends right away. For Show my server it runs until you press Stop or close Lantern, and tells Lantern the addresses the game talks to, as Windows counts them.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Every connection since start" Style="{StaticResource H2}"/>
-              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, ip-ranges.amazonaws.com and dynamodb.(region).amazonaws.com for the Servers page when you press Apply or measure the ping there, and for updates api.github.com and release-assets.githubusercontent.com."/>
+              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, ip-ranges.amazonaws.com and dynamodb.(region).amazonaws.com for the Servers page when you press Apply, Show my server or measure the ping there, api2.deadbyqueue.com for the queue times there, deadbydaylight.wiki.gg for pictures that an overlay or a timer shows, and for updates api.github.com and release-assets.githubusercontent.com."/>
               <TextBlock x:Name="NoNet" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Text="None so far."/>
               <ItemsControl x:Name="NetList"><ItemsControl.ItemTemplate><DataTemplate>
                 <TextBlock Style="{StaticResource Body}" FontSize="13" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>

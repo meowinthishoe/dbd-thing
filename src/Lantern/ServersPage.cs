@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -14,10 +15,18 @@ public sealed class RegionRow(ServerRegion region, bool allowed) : INotifyProper
     public string Name => region.Name;
     public bool In { get; set; } = allowed;
     public string Ping { get; private set; } = "";
+    public string Killer { get; private set; } = "";
+    public string Survivor { get; private set; } = "";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void Say(string ping) { Ping = ping; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Ping))); }
+    internal void Say(QueueTimes? t)
+    {
+        (Killer, Survivor) = t is null ? ("", "") : t.Online ? (ServerQueues.Text(t.Killer), ServerQueues.Text(t.Survivor)) : ("offline", "offline");
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Killer)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Survivor)));
+    }
     internal void Tick(bool on) { In = on; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(In))); }
 }
 
@@ -39,7 +48,8 @@ public partial class MainWindow
         _regions.Clear();
         _regions.AddRange(ServerBlock.Regions.Select(r => new RegionRow(r, picked.Count == 0 || picked.Contains(r.Code))));
         RegionParts.ItemsSource = ServerBlock.Regions.Zip(_regions).GroupBy(x => x.First.Part).Select(g => new RegionPart(g.Key, [.. g.Select(x => x.Second)])).ToList();
-        ServersFirewallBox.IsChecked = _engine.Settings.ServersFirewall;
+        (ServersFirewallBox.IsChecked, ServersRelaysBox.IsChecked, ServersSayBox.IsChecked) = (_engine.Settings.ServersFirewall, _engine.Settings.ServersRelays, _engine.Settings.ServersSay);
+        ServersRelaysBox.IsEnabled = _engine.Settings.ServersFirewall;
         ShowServers();
     }
 
@@ -78,7 +88,8 @@ public partial class MainWindow
 
     private void ServersFirewallClicked(object sender, RoutedEventArgs e)
     {
-        _engine.Settings.ServersFirewall = ServersFirewallBox.IsChecked == true;
+        (_engine.Settings.ServersFirewall, _engine.Settings.ServersRelays, _engine.Settings.ServersSay) = (ServersFirewallBox.IsChecked == true, ServersRelaysBox.IsChecked == true, ServersSayBox.IsChecked == true);
+        ServersRelaysBox.IsEnabled = _engine.Settings.ServersFirewall;
         _engine.Save();
     }
 
@@ -122,7 +133,7 @@ public partial class MainWindow
             try
             {
                 Directory.CreateDirectory(_engine.Places.Home);
-                await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new ServerJob(allowed, programs, ranges)));
+                await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new ServerJob(allowed, programs, ranges, programs.Length > 0 && _engine.Settings.ServersRelays ? Relays.Others(allowed) : null)));
                 return await RunServers("apply", file) ?? "Done. If the game is open, start it again.";
             }
             catch (Exception x) when (x is IOException or UnauthorizedAccessException) { return "Lantern could not write into its own folder. Nothing was changed."; }
@@ -158,6 +169,7 @@ public partial class MainWindow
                 0 => null,
                 2 => "Windows did not let Lantern change the hosts file. A virus scanner may protect it.",
                 3 => order[0] == "off" ? "The hosts file is as before, but the firewall rules could not be removed. They are called \"Lantern servers\"." : "The hosts file is done, but the Windows firewall did not take the rules. The game can still end up in another region now and then.",
+                5 => "Windows did not start the tracker. Another program for tracing may be in the way.",
                 _ => "That did not work. Nothing more is known about it.",
             };
         }
@@ -167,7 +179,103 @@ public partial class MainWindow
     private async void ServersPingClicked(object sender, RoutedEventArgs e) => await WhileBusy(async () =>
     {
         foreach (var r in _regions) r.Say("…");
+        var queues = ShowQueues();
         var found = await Task.WhenAll(_regions.Select(async r => { var ms = await ServerPing.Measure(_engine.Http, r.Code, CancellationToken.None); r.Say(ms is null ? "no answer" : $"{ms} ms"); return (r.Name, ms); }));
-        return found.Where(f => f.ms is not null).OrderBy(f => f.ms).Select(f => f.Name).FirstOrDefault() is { } near ? $"{near} is the nearest one. The ping in the game can be a little different." : "No region answered. Is there a connection to the internet?";
+        var times = await queues ? "" : " The queue times could not be loaded.";
+        return (found.Where(f => f.ms is not null).OrderBy(f => f.ms).Select(f => f.Name).FirstOrDefault() is { } near ? $"{near} is the nearest one. The ping in the game can be a little different." : "No region answered. Is there a connection to the internet?") + times;
     });
+
+    private DateTime _queuesAsked;
+
+    private async Task<bool> ShowQueues()
+    {
+        _queuesAsked = DateTime.UtcNow;
+        try
+        {
+            var times = await ServerQueues.Ask(_engine.Http, CancellationToken.None);
+            foreach (var r in _regions) r.Say(times.GetValueOrDefault(r.Code));
+            return true;
+        }
+        catch (HttpRequestException) { foreach (var r in _regions) r.Say((QueueTimes?)null); return false; }
+    }
+
+    /// <summary>Asked for once, they stay fresh while the page is open.</summary>
+    internal void KeepQueues()
+    {
+        if (_queuesAsked != default && !_serversBusy && ServersPage.IsVisible && DateTime.UtcNow - _queuesAsked > ServerQueues.GoodFor) _ = ShowQueues();
+    }
+
+    // ---------------------------------------------------------------- the tracker
+
+    private NamedPipeServerStream? _watch;
+    private ServerSeen? _seen;
+
+    private async void ServersWatchClicked(object sender, RoutedEventArgs e)
+    {
+        if (_watch is { } running) { running.Dispose(); return; }                       // the small program ends by itself then
+        ServersWatchButton.IsEnabled = false;
+        SayWatch("Getting the addresses of the regions from Amazon…");
+        string said;
+        try { said = await Track(new ServerWatch(await ServerPing.Addresses(_engine.Http, CancellationToken.None))); }
+        catch (Exception x) when (x is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { said = "The addresses of the regions could not be loaded from Amazon. Try again."; }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { said = "Windows did not start the tracker."; }
+        (_watch, _seen) = (null, null);
+        (ServersWatchButton.Content, ServersWatchButton.IsEnabled, WatchDot.Fill) = ("Show my server", true, Look.Quiet);
+        SayWatch(said);
+    }
+
+    private void SayWatch(string text) => WatchText.Text = text;
+
+    /// <returns>Why it is over.</returns>
+    private async Task<string> Track(ServerWatch watch)
+    {
+        const string Off = "Off";
+        var name = ServerTraffic.PipeStart + Guid.NewGuid().ToString("N");
+        using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        SayWatch("Windows asks whether Lantern.Servers.exe may start…");
+        var helper = RunServers("watch", name);
+        var there = pipe.WaitForConnectionAsync();
+        if (await Task.WhenAny(there, helper) == helper) return await helper ?? Off;
+        await there;
+        _watch = pipe;
+        (ServersWatchButton.Content, ServersWatchButton.IsEnabled) = ("Stop", true);
+        try
+        {
+            using var from = new StreamReader(pipe, Encoding.ASCII, false, 4096, leaveOpen: true);
+            var game = 0u;
+            ShowSeen(null, game);
+            while (await from.ReadLineAsync() is { } line)
+            {
+                var now = GameWindow.Number();
+                if (now != game)
+                {
+                    game = now;
+                    watch.Forget();
+                    await pipe.WriteAsync(Encoding.ASCII.GetBytes(game + "\n"));
+                }
+                ShowSeen(game == 0 ? null : watch.Tell(ServerTraffic.Parse(line)), game);
+            }
+        }
+        catch (Exception x) when (x is IOException or ObjectDisposedException or OperationCanceledException) { }
+        pipe.Dispose();
+        return await helper ?? Off;
+    }
+
+    /// <summary>For the self-test: the page as it looks with everything on it, without asking anybody.</summary>
+    internal void ShowServersSample()
+    {
+        foreach (var (i, r) in _regions.Index()) { r.Say($"{12 + 17 * i} ms"); r.Say(new QueueTimes(i != 7, 20 + 31 * i, i == 3 ? null : 10 * i)); }
+        ShowSeen(new ServerSeen(System.Net.IPAddress.Parse("15.177.33.1"), 40000, "eu-west-1", true), 1);
+    }
+
+    private void ShowSeen(ServerSeen? seen, uint game)
+    {
+        var allowed = Hosts() is { } hosts ? ServerBlock.Read(hosts)?.Allowed : null;
+        var blocked = ServerWatch.Blocked(seen, allowed);
+        WatchDot.Fill = seen is null ? Look.Quiet : blocked ? Look.Bad : Look.Good;
+        var text = game == 0 ? "On, waiting for Dead by Daylight" : ServerWatch.Say(seen, allowed);
+        SayWatch(seen is null ? text : $"{text}  ({seen.Address}:{seen.Port})");
+        if (seen is not null && (seen.Code, seen.Relay) != (_seen?.Code, _seen?.Relay) && _engine.Settings.ServersSay) _engine.SayOverGame("Server: " + text);
+        _seen = seen;
+    }
 }

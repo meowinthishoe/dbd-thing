@@ -5,12 +5,12 @@ using Lantern.Core;
 namespace Lantern.Servers;
 
 /// <summary>
-/// Lantern.Servers.exe apply job.json, or off. Started by Lantern after a click on the Servers page, and by the setup when
-/// Lantern is removed. It changes Lantern's own lines in the hosts file and Lantern's own firewall rules, and ends.
+/// Lantern.Servers.exe apply job.json, off, or watch. Started by Lantern after a click on the Servers page, and by the setup when
+/// Lantern is removed. It changes Lantern's own lines in the hosts file and Lantern's own firewall rules, and ends. For watch see there.
 /// </summary>
 internal static class Program
 {
-    private const int Done = 0, Failed = 1, NoHosts = 2, NoFirewall = 3, BadJob = 4;      // Lantern says what they mean
+    private const int Done = 0, Failed = 1, NoHosts = 2, NoFirewall = 3, BadJob = 4, NoWatch = 5;      // Lantern says what they mean
     private static readonly string Hosts = Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts");
 
     private static int Main(string[] args)
@@ -21,13 +21,18 @@ internal static class Program
             {
                 case ["off"]:
                     var rulesGone = Try(Rules.Remove);
+                    Try(Watch.Stop);
                     Change(null, false);
                     return rulesGone ? Done : NoFirewall;
+                case ["watch", var pipe]:
+                    if (!ServerTraffic.IsPipe(pipe)) return BadJob;
+                    try { return Watch.Run(pipe) ? Done : NoWatch; }
+                    catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { return NoWatch; }
                 case ["apply", var file]:
                     if (new FileInfo(file) is not { Exists: true, Length: < 2_000_000 } || ServerBlock.Checked(File.ReadAllText(file)) is not { } job) return BadJob;
                     var programs = job.Programs.Where(File.Exists).ToArray();
                     Change(job.Allowed, programs.Length > 0);
-                    if (Try(() => { Rules.Remove(); if (programs.Length > 0) Rules.Add(programs, job.Ranges); })) return Done;
+                    if (Try(() => { Rules.Remove(); if (programs.Length > 0) Rules.Add(programs, job.Ranges, job.Relays ?? []); })) return Done;
                     Try(Rules.Remove);
                     Change(job.Allowed, false);                 // the hosts file must not promise rules that are not there
                     return NoFirewall;
@@ -81,7 +86,7 @@ internal static class Program
     }
 }
 
-/// <summary>Rules of Windows' own firewall: the game may not send to these addresses, on its own ports only.</summary>
+/// <summary>Rules of Windows' own firewall: the game may not send to these addresses, on its own ports only, and to relays in other regions on all of them.</summary>
 internal static class Rules
 {
     private const int Udp = 17, Outwards = 2, Block = 0, AllNetworks = 0x7FFFFFFF;
@@ -100,14 +105,17 @@ internal static class Rules
         foreach (var name in mine) rules.Remove(name);
     }
 
-    public static void Add(string[] programs, string[] ranges)
+    public static void Add(string[] programs, string[] ranges, string[] relays)
     {
         var rules = All();
         var number = 0;
         foreach (var program in programs)
-            foreach (var some in ranges.Chunk(AtOnce)) Put(program, some);
+        {
+            foreach (var some in ranges.Chunk(AtOnce)) Put(program, some, ServerBlock.Ports);
+            foreach (var some in relays.Chunk(AtOnce)) Put(program, some, null);
+        }
 
-        void Put(string program, string[] some)
+        void Put(string program, string[] some, string? ports)
         {
             var rule = New("HNetCfg.FWRule");
             rule.Name = $"{ServerBlock.RulesName} {number + 1}";
@@ -115,7 +123,7 @@ internal static class Rules
             rule.Grouping = ServerBlock.RulesName;
             rule.ApplicationName = program;
             rule.Protocol = Udp;
-            rule.RemotePorts = ServerBlock.Ports;
+            if (ports is not null) rule.RemotePorts = ports;
             rule.RemoteAddresses = string.Join(',', some);
             rule.Direction = Outwards;
             rule.Action = Block;
@@ -124,8 +132,8 @@ internal static class Rules
             try { rules.Add(rule); number++; }
             catch (Exception) when (some.Length > Fewest)
             {
-                Put(program, some[..(some.Length / 2)]);
-                Put(program, some[(some.Length / 2)..]);
+                Put(program, some[..(some.Length / 2)], ports);
+                Put(program, some[(some.Length / 2)..], ports);
             }
         }
     }

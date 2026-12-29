@@ -137,7 +137,9 @@ public partial class MainWindow : Window
         HomePage.IsVisibleChanged += (_, _) => { if (HomePage.IsVisible) { ShowProfiles(); ShowNews(); } };
         DuelPage.IsVisibleChanged += (_, _) => { if (DuelPage.IsVisible) { ShowDraw(); ShowPool(); } };
         PerksPage.IsVisibleChanged += (_, _) => ShowPerks();
-        ServersPage.IsVisibleChanged += (_, _) => { if (ServersPage.IsVisible) ShowServers(); };
+        ServersPage.IsVisibleChanged += (_, _) => { if (ServersPage.IsVisible) { ShowServers(); KeepQueues(); } };
+        _queueClock.Tick += (_, _) => KeepQueues();
+        _queueClock.Start();
         MapsPage.IsVisibleChanged += (_, _) => { if (MapsPage.IsVisible) ListMaps(); };
         IsVisibleChanged += (_, _) => Away();
         StateChanged += (_, _) => { Away(); KeepSpot(); };
@@ -1212,6 +1214,7 @@ public partial class MainWindow : Window
         _hourly.Start();
     }
 
+    private readonly System.Windows.Threading.DispatcherTimer _queueClock = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly System.Windows.Threading.DispatcherTimer _hourly = new() { Interval = TimeSpan.FromHours(1) };
     private DateTime _updateLooked;
     private bool _looking;

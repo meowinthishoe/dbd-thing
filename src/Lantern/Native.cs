@@ -34,6 +34,10 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsIconic(nint window);
 
+    /// <summary>The number of the program a window belongs to, for the server tracker. It says nothing else about it and opens nothing.</summary>
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(nint window, out uint program);
+
     // --- Lantern's own windows: let clicks through, never take the focus, set the position ---
 
     [DllImport("user32.dll")]

@@ -576,6 +576,18 @@ internal static class SelfTest
             return "shared both ways, counted down, rolled, told once";
         });
 
+        await Check("servers page", async () =>
+        {
+            main.ShowPage(8);
+            main.ShowServersSample();
+            await Task.Delay(100);
+            var page = (FrameworkElement)main.ServersPage.Content;
+            Save(page, Path.Combine(folder, "servers-filled.png"));
+            Need(GameWindow.Number() == Environment.ProcessId, "the number of the window's program: " + GameWindow.Number());
+            main.ShowPage(0);
+            return "drawn";
+        });
+
         await Check("timers", async () =>
         {
             var engine = main.Engine;
