@@ -29,8 +29,14 @@ internal sealed class Watch
         // whoever listens there learns nothing about this program's rights and cannot use them
         using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Anonymous);
         pipe.Connect(10_000);
-        Stop();
-        if (StartTraceW(out var session, Session, Properties()) != 0) return false;
+        var session = 0ul;
+        for (var attempt = 1; ; attempt++)                      // Windows may still be putting away the last one
+        {
+            Stop();
+            if (StartTraceW(out session, Session, Properties()) == 0) break;
+            if (attempt == 10) return false;
+            Thread.Sleep(300);
+        }
         OnEvent heard = Heard;
         var callback = Marshal.GetFunctionPointerForDelegate(heard);
         var title = Marshal.StringToHGlobalUni(Session);

@@ -119,8 +119,16 @@ jobs:
           "tracker: $([Math]::Round($p.TotalProcessorTime.TotalMilliseconds)) ms of the processor in all"
           function Left { logman query 'Lantern servers' -ets *> $null; $LASTEXITCODE -eq 0 }
           if (Left) { throw 'the tracing goes on' }
+          function Runs($pipe, $p) { if ($null -eq [IO.StreamReader]::new($pipe).ReadLine()) { throw "the tracker did not start: $($p.WaitForExit(5000)) $($p.ExitCode)" } }
+          foreach ($round in 1..5) {                            # off and on again at once
+            $pipe, $p = Watching
+            Runs $pipe $p
+            if (-not (Left)) { throw 'it says that it runs, and no tracing is there' }
+            $pipe.Dispose()
+            if (-not $p.WaitForExit(15000) -or $p.ExitCode) { throw "tracker, round ${round}: $($p.ExitCode)" }
+          }
           $pipe, $p = Watching                                  # ended by force, the next step cleans up
-          Start-Sleep 2
+          Runs $pipe $p
           $p.Kill(); $p.WaitForExit()
           if (-not (Left)) { throw 'nothing to clean up: this test is wrong' }
           if (Servers 'off') { throw 'servers off' }
