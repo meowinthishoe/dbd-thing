@@ -235,6 +235,7 @@ public partial class MainWindow
         SayWatch("Windows asks whether Lantern.Servers.exe may start…");
         var helper = RunServers("watch", name);
         var there = pipe.WaitForConnectionAsync();
+        _ = there.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);      // nobody came: that is said below
         if (await Task.WhenAny(there, helper) == helper) return await helper ?? Off;
         await there;
         _watch = pipe;

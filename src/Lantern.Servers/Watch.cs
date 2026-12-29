@@ -15,6 +15,7 @@ internal sealed class Watch
 {
     private const string Session = "Lantern servers";
     private readonly Dictionary<(System.Net.IPAddress, int), int> _packets = [];
+    private readonly ManualResetEventSlim _over = new();
     private volatile uint _game;
 
     /// <returns>False when Windows did not start telling.</returns>
@@ -44,7 +45,7 @@ internal sealed class Watch
             BitConverter.TryWriteBytes(log.AsSpan(424), callback);
             trace = OpenTraceW(log);
             if (trace == NoTrace) return false;
-            new Thread(() => _ = ProcessTrace([trace], 1, 0, 0)) { IsBackground = true }.Start();
+            new Thread(() => { _ = ProcessTrace([trace], 1, 0, 0); _over.Set(); }) { IsBackground = true }.Start();
             Talk(pipe);
             return true;
         }
@@ -60,7 +61,6 @@ internal sealed class Watch
 
     private void Talk(NamedPipeClientStream pipe)
     {
-        using var over = new ManualResetEventSlim();
         new Thread(() =>
         {
             try
@@ -70,11 +70,11 @@ internal sealed class Watch
                     if (uint.TryParse(line, out var game)) { _game = game; lock (_packets) _packets.Clear(); }
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { }
-            over.Set();
+            _over.Set();
         }) { IsBackground = true }.Start();
         try
         {
-            while (!over.Wait(1000))
+            while (!_over.Wait(1000))
             {
                 string line;
                 lock (_packets) { line = ServerTraffic.Write(_packets.Select(p => new Remote(p.Key.Item1, p.Key.Item2, p.Value))); _packets.Clear(); }
