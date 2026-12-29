@@ -17,13 +17,14 @@ public sealed class BoardFrame
     public string Colour { get; set; } = "";                   // like #F2A33A; empty for the one of the theme
     public int Size { get; set; } = 100;                       // percent
     public int Opacity { get; set; } = 100;
+    public bool Picture { get; set; } = true;                  // of the killer or survivor, in the themes that have room for one
     public bool Locked { get; set; }                           // clicks go through; until then it can be dragged
     public int? X { get; set; }                                // pixels of the whole desktop; null until it was moved
     public int? Y { get; set; }
 
-    internal BoardFrame Checked()
+    internal BoardFrame Checked(BoardKind kind)
     {
-        Theme = BoardTheme.Named(Theme).Name;
+        if (BoardTheme.All.All(t => t.Name != Theme)) Theme = BoardTheme.For(kind);
         Colour = IsColour(Colour) ? Colour : "";
         Size = Math.Clamp(Size, Smallest, Largest);
         Opacity = Math.Clamp(Opacity, 20, 100);
@@ -122,7 +123,8 @@ public sealed class BoardData
     public bool CopyKiller { get; set; }                       // the next match is one as killer
     public string CopyWhat { get; set; } = "";                 // who and which build, in the user's words
     public string TextOf { get; set; } = "killer";             // killer | survivor | all | copycat | winloss
-    public string TextWords { get; set; } = "Streak";
+    public string TextWords { get; set; } = "Win streak";
+    public bool TextBest { get; set; }                         // the best one beside it
 
     // Scores
     public string WinTitle { get; set; } = "Today";
@@ -166,6 +168,7 @@ public sealed class BoardData
     public int LadderRating { get; set; }
     public int LadderWins { get; set; }
     public int LadderLosses { get; set; }
+    public string LadderLast { get; set; } = "";               // W and L of the last matches
     public string LadderOther { get; set; } = "";
     public string LadderOtherRank { get; set; } = "";
 
@@ -222,6 +225,7 @@ public sealed class BoardData
         (NameA, NameB, CupA, CupB, ScrimTeam, ScrimOther) = (Boards.Clean(NameA, 30), Boards.Clean(NameB, 30), Boards.Clean(CupA, 30), Boards.Clean(CupB, 30), Boards.Clean(ScrimTeam, 30), Boards.Clean(ScrimOther, 30));
         (CastA, CastB, CastKiller, CastMap) = (Boards.Clean(CastA, 30), Boards.Clean(CastB, 30), Boards.Clean(CastKiller, 40), Boards.Clean(CastMap, 60));
         (LadderName, LadderRank, LadderOther, LadderOtherRank) = (Boards.Clean(LadderName, 30), Boards.Clean(LadderRank, 20), Boards.Clean(LadderOther, 30), Boards.Clean(LadderOtherRank, 20));
+        LadderLast = Boards.Lately(LadderLast);
         (EventTitle, EventLive) = (Boards.Clean(EventTitle, 60), Boards.Clean(EventLive, 40));
         (Wins, Losses, ScoreA, ScoreB, ScrimA, ScrimB) = (Number(Wins), Number(Losses), Number(ScoreA), Number(ScoreB), Number(ScrimA), Number(ScrimB));
         (CastScoreA, CastScoreB, LadderRating, LadderWins, LadderLosses) = (Number(CastScoreA), Number(CastScoreB), Number(LadderRating), Number(LadderWins), Number(LadderLosses));
@@ -262,9 +266,11 @@ public sealed class Boards
     public Dictionary<string, string> Keys { get; set; } = []; // none until the user picks some
     public bool OnlyInGame { get; set; }                       // hidden while the game is not in front
 
+    public Dictionary<string, string> Pictures { get; set; } = []; // of the user's own, by the name of the killer or survivor
+
     private readonly LinkedList<BoardData> _before = new();
 
-    public BoardFrame Frame(BoardKind kind) => Frames.TryGetValue(kind.ToString(), out var f) ? f : Frames[kind.ToString()] = new();
+    public BoardFrame Frame(BoardKind kind) => Frames.TryGetValue(kind.ToString(), out var f) ? f : Frames[kind.ToString()] = new() { Theme = BoardTheme.For(kind) };
 
     public static string Name(BoardKind kind) => kind switch
     {
@@ -299,13 +305,14 @@ public sealed class Boards
         new("cast.hook", BoardKind.Broadcast, "Hook", d => d.CastHooks = Math.Min(12, d.CastHooks + 1)), new("cast.gen", BoardKind.Broadcast, "Generator done", d => d.CastGens = Math.Max(0, d.CastGens - 1)),
         new("cast.kill", BoardKind.Broadcast, "Kill", d => d.CastKills = Math.Min(4, d.CastKills + 1)), new("cast.a", BoardKind.Broadcast, "Left +1", d => d.CastScoreA = Up(d.CastScoreA)), new("cast.b", BoardKind.Broadcast, "Right +1", d => d.CastScoreB = Up(d.CastScoreB)),
         new("cast.next", BoardKind.Broadcast, "Next round, change sides", d => (d.CastHooks, d.CastGens, d.CastKills, d.CastAKills) = (0, 5, 0, !d.CastAKills)),
-        new("ladder.win", BoardKind.Ladder, "Won", d => d.LadderWins = Up(d.LadderWins)), new("ladder.lose", BoardKind.Ladder, "Lost", d => d.LadderLosses = Up(d.LadderLosses)),
+        new("ladder.win", BoardKind.Ladder, "Won", d => { d.LadderWins = Up(d.LadderWins); d.LadderLast = Lately(d.LadderLast + "W"); }), new("ladder.lose", BoardKind.Ladder, "Lost", d => { d.LadderLosses = Up(d.LadderLosses); d.LadderLast = Lately(d.LadderLast + "L"); }),
         new(SpinKillers, BoardKind.KillerWheel, "Spin", _ => { }), new(SpinSurvivors, BoardKind.SurvivorWheel, "Spin", _ => { }),
     ];
 
     /// <summary>All that can have a key: the actions, and showing or hiding each board.</summary>
     public static readonly (string Id, BoardKind Kind, string Text)[] Keyed = [.. Kinds.SelectMany(k => Actions.Where(a => a.Kind == k).Select(a => (a.Id, k, a.Text)).Append((k + Show, k, "Show or hide")))];
 
+    public static string Lately(string? all) => new([.. (all ?? "").Where(c => c is 'W' or 'L').TakeLast(10)]);
     private static int Up(int n) => Math.Min(Most, n + 1);
 
     /// <summary>Fills the round that is on, or adds one. A match that is over takes no more.</summary>
@@ -359,8 +366,9 @@ public sealed class Boards
 
     internal Boards Checked()
     {
-        Frames = (Frames ?? []).Where(f => f.Value is not null && Kinds.Any(k => k.ToString() == f.Key)).ToDictionary(f => f.Key, f => f.Value.Checked());
+        Frames = (Frames ?? []).Where(f => f.Value is not null && Kinds.Any(k => k.ToString() == f.Key)).ToDictionary(f => f.Key, f => f.Value.Checked(Enum.Parse<BoardKind>(f.Key)));
         Data = (Data ?? new()).Checked();
+        Pictures = (Pictures ?? []).Where(p => p.Value is { Length: > 0 and < 260 } && Clean(p.Key, 40) == p.Key).Take(200).ToDictionary(p => p.Key, p => p.Value);
         Keys = (Keys ?? []).Where(k => Keyed.Any(a => a.Id == k.Key) && k.Value is { Length: > 0 }).ToDictionary(k => k.Key, k => k.Value);
         return this;
     }

@@ -46,7 +46,7 @@ public class BoardTests
         b.Do("all.win");
         b.Do("all.win");
         b.Do("all.win");                                        // done already: does not count twice
-        Assert.Equal("3 / 3", Big(b, BoardKind.AllKillers));
+        Assert.Equal("3/3", Big(b, BoardKind.AllKillers));
         b.Do("all.lose");
         Assert.Equal((0, 3, 2), (b.Data.AllCount, b.Data.AllBest, b.Data.AllTries));
     }
@@ -135,10 +135,67 @@ public class BoardTests
         Assert.Equal(BoardTheme.All.Length, BoardTheme.All.Select(t => t.Name).Distinct().Count());
         foreach (var t in BoardTheme.All)
         {
-            Assert.All(new[] { t.Ink, t.Quiet, t.Accent }, c => Assert.True(BoardFrame.IsColour(c), t.Name + c));
-            Assert.All(new[] { t.Back, t.Back2, t.Edge }, c => Assert.Matches("^(#[0-9A-F]{8})?$", c));
-            Assert.Contains(t.Shape, new[] { "card", "row", "tiles", "list", "plain" });
+            Assert.All(t.Colours.Append(t.Ink).Append(t.Quiet), c => Assert.True(BoardFrame.IsColour(c), t.Name + c));
+            Assert.All(new[] { t.Back, t.Edge }, c => Assert.Matches("^(#[0-9A-F]{8})?$", c));
+            Assert.Equal(3, t.Colours.Length);
+            Assert.Contains(t.Moves, new[] { "", "cycle", "shine", "fire" });
         }
+        Assert.All(Boards.Kinds, k => Assert.Contains(BoardTheme.All, t => t.Name == BoardTheme.For(k)));
+        // every font of our own is in the program
+        var fonts = Directory.GetFiles(Path.Combine(SafetyTests.Root(), "src", "Lantern", "fonts"), "*.ttf").Select(f => System.Text.Encoding.BigEndianUnicode.GetString(File.ReadAllBytes(f)) + System.Text.Encoding.BigEndianUnicode.GetString(File.ReadAllBytes(f)[1..])).ToList();
+        foreach (var name in BoardTheme.All.SelectMany(t => new[] { t.Small, t.Big, t.Number, t.Label }).Where(f => f.StartsWith("Lantern ", StringComparison.Ordinal)).Distinct())
+            Assert.True(fonts.Any(f => f.Contains(name, StringComparison.Ordinal)), name);
+    }
+
+    [Fact]
+    public async Task Pictures_are_fetched_once_and_kept()
+    {
+        Assert.All(Roster.Killers, k => Assert.Matches("^K[0-9]{2}_The[A-Za-z]+_Portrait$", GamePictures.Of(k)));
+        Assert.All(Roster.Survivors, k => Assert.Matches("^S[0-9]{2}_[A-Za-z-]+_Portrait$", GamePictures.Of(k)));
+        Assert.Equal(Roster.Killers.Concat(Roster.Survivors).Count(), Roster.Killers.Concat(Roster.Survivors).Select(GamePictures.Of).Distinct().Count());
+        Assert.All(PerkTimers.All, p => Assert.NotNull(GamePictures.Of(p.Name)));
+        Assert.Null(GamePictures.Of("My own"));
+
+        var folder = Directory.CreateTempSubdirectory("lantern-").FullName;
+        try
+        {
+            var asked = new List<string>();
+            var pictures = new GamePictures(new HttpClient(new Answer(asked)), folder);
+            var came = new TaskCompletionSource();
+            pictures.Came += () => came.TrySetResult();
+            Assert.Null(pictures.Find("The Nurse"));
+            Assert.Null(pictures.Find("The Nurse"));                // on its way
+            await came.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.Equal(Path.Combine(folder, "K04_TheNurse_Portrait.png"), pictures.Find("The Nurse"));
+            Assert.Equal(["https://deadbydaylight.wiki.gg/images/K04_TheNurse_Portrait.png"], asked);
+            Assert.Null(pictures.Find("The Oni"));                  // what came back is no picture
+            Assert.Null(pictures.Find("Nobody"));
+            await Task.Delay(200);
+            Assert.Single(Directory.GetFiles(folder));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    private sealed class Answer(List<string> asked) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var url = request.RequestUri!.ToString();
+            if (url.Contains("Nurse", StringComparison.Ordinal)) asked.Add(url);
+            return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(url.Contains("Nurse", StringComparison.Ordinal) ? [0x89, 0x50, 0x4E, 0x47, 13, 10] : "<html>"u8.ToArray()) });
+        }
+    }
+
+    [Fact]
+    public void The_ladder_remembers_the_last_matches()
+    {
+        var b = new Boards();
+        var before = "";
+        for (var i = 0; i < 12; i++) { before = b.Data.LadderLast; b.Do(i % 3 == 0 ? "ladder.lose" : "ladder.win"); }
+        Assert.Equal("WLWWLWWLWW", BoardContent.Of(BoardKind.Ladder, b.Data, Now).Last);
+        b.Undo();
+        Assert.Equal(before, b.Data.LadderLast);
+    
     }
 
     [Fact]
@@ -155,7 +212,7 @@ public class BoardTests
             var s = Settings.Load(file);
             var (b, d) = (s.Boards, s.Boards.Data);
             Assert.False(s.FileUnusable);
-            Assert.Equal((true, "Lantern", "", BoardFrame.Largest, 20), (b.Frame(BoardKind.Ladder).On, b.Frame(BoardKind.Ladder).Theme, b.Frame(BoardKind.Ladder).Colour, b.Frame(BoardKind.Ladder).Size, b.Frame(BoardKind.Ladder).Opacity));
+            Assert.Equal((true, "Rank", "", BoardFrame.Largest, 20), (b.Frame(BoardKind.Ladder).On, b.Frame(BoardKind.Ladder).Theme, b.Frame(BoardKind.Ladder).Colour, b.Frame(BoardKind.Ladder).Size, b.Frame(BoardKind.Ladder).Opacity));
             Assert.Equal(["Ladder"], b.Frames.Keys);
             Assert.Equal("Ctrl+Alt+K", Assert.Single(b.Keys).Value);
             Assert.Equal(("The Trapper", "Solo escapes", 5, 5), (d.Killer, d.Way, d.Killers["The Nurse"].Best, d.BestOf));

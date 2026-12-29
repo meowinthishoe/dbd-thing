@@ -289,6 +289,16 @@ internal static class SelfTest
             engine.ChangeDuel(d => d.StartOrStop());
             await Task.Delay(700);
             File.WriteAllBytes(Path.Combine(folder, "1v1-overlay.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            foreach (var look in Settings.DuelLooks)
+            {
+                engine.Settings.DuelLook = look;
+                engine.RefreshDuel(preview: true);
+                await Task.Delay(120);
+                var over = Clocks()!;
+                Need(over.ActualWidth / over.ActualHeight is var a && Math.Abs(a / DuelBoard.Aspect(look) - 1) < 0.05, $"{look}: {over.ActualWidth:F0} x {over.ActualHeight:F0}");
+                File.WriteAllBytes(Path.Combine(folder, $"1v1-{look}.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            }
+            engine.Settings.DuelLook = Settings.DuelLooks[0];
             engine.ChangeDuel(d => d.StartOrStop());
             Need(engine.Duel.Score(0) == 1 && engine.Duel.Score(1) == 0, "score");
             main.ShowPage(4);
@@ -575,12 +585,19 @@ internal static class SelfTest
             main.TimersOnBox.IsChecked = true;
             main.TimersClicked(main, new RoutedEventArgs());
             Need(Shown() is not null, "not shown for a try");
-            (engine.Settings.Timers[0].Name, engine.Settings.Timers[1].Seconds) = ("Basement", 2);
+            (engine.Settings.Timers[0].Name, engine.Settings.Timers[1].Seconds, engine.Settings.Timers[2].Name) = ("Basement", 2, "Decisive Strike");
             engine.ToggleTimer(0);
             engine.ToggleTimer(1);
             await Task.Delay(1200);
             Need(Shown() is not null && engine.TimerLeft(0) < TimeSpan.FromSeconds(59.5), "does not run");
-            File.WriteAllBytes(Path.Combine(folder, "timers-overlay.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            foreach (var look in Settings.TimerLooks.Reverse())
+            {
+                engine.Settings.TimersLook = look;
+                engine.RefreshTimers(preview: true);
+                await Task.Delay(look == "Icons" ? 1200 : 150);
+                File.WriteAllBytes(Path.Combine(folder, $"timers-{look}.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            }
+            engine.RefreshTimers(preview: false);
             engine.ToggleTimer(0);
             await Until(() => Shown() is null, 8, "stays although none runs");
             main.TimerAddBox.SelectedIndex = 3;
@@ -620,6 +637,9 @@ internal static class SelfTest
                 (d.EventTitle, d.EventAt) = ("Cup night", DateTime.Now.AddDays(2).AddHours(3));
                 (d.KillerCount.Best, d.KillerCount.Record) = (12, 40);
             });
+            // the pictures of whoever is shown first
+            _ = Faces.File(boards.Data.Killer) + Faces.File(boards.Data.Survivor) + Faces.File("The Oni");
+            await Task.Delay(4000);
             foreach (var (i, kind) in Boards.Kinds.Index())
             {
                 main.BoardList.SelectedIndex = i;
@@ -663,7 +683,7 @@ internal static class SelfTest
             // every theme, for the kinds that are laid out differently
             var all = new WrapPanel { Width = 1500, Background = new LinearGradientBrush(Color.FromRgb(58, 74, 64), Color.FromRgb(26, 36, 34), 45) };
             foreach (var theme in BoardTheme.All)
-                foreach (var kind in new[] { BoardKind.KillerStreak, BoardKind.Broadcast, BoardKind.Countdown, BoardKind.WinLoss })
+                foreach (var kind in new[] { BoardKind.KillerStreak, BoardKind.Broadcast, BoardKind.StreakText, BoardKind.WinLoss })
                 {
                     var view = new BoardView { Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
                     view.Show(kind, boards.Data, new BoardFrame { Theme = theme.Name }, DateTime.Now);
@@ -687,13 +707,15 @@ internal static class SelfTest
                 me.Refresh();
                 return (me.TotalProcessorTime - from).TotalMilliseconds / 30;
             }
-            var (still, moves) = (await Busy("Lantern"), await Busy("Fog"));
+            var cost = new List<string>();
+            foreach (var theme in new[] { "Slate", "Classic", "Orbit", "Badges in turn", "Fire" }) cost.Add($"{theme} {await Busy(theme):F1}%");
+            var pictures = Directory.Exists(Path.Combine(data, "game pictures")) ? Directory.GetFiles(Path.Combine(data, "game pictures")).Length : 0;
 
             boards.Frame(BoardKind.KillerStreak).On = false;
             main.ShowPage(6);
             Need(!Application.Current.Windows.OfType<BoardWindow>().Any() && !Application.Current.Windows.OfType<CrossOverlay>().Any(), "one stays");
             main.ShowPage(0);
-            return $"all shown, counted, turned; one of them costs {still:F1}% of a processor core, one that moves {moves:F1}%";
+            return $"all shown, counted, turned; {pictures} pictures came; one overlay costs of a processor core: {string.Join(", ", cost)}";
         });
 
         await Check("quick phrases and problem report", async () =>

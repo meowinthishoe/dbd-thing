@@ -23,6 +23,9 @@
   <ItemGroup>
     <ProjectReference Include="../Lantern.Core/Lantern.Core.csproj" />
     <Resource Include="lantern.ico" />
+    <Resource Include="fonts/*.ttf" />
+    <!-- their licence wants to be passed on with them -->
+    <Content Include="fonts/OFL-*.txt" Link="font licences/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="CHANGELOG.md" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />

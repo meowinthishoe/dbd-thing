@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0 - 2026-12-29
+
+- New: 25 themes for the overlays instead of ten, with ribbons, badges, glass, comic, burning letters and more, in fonts of their own. Some of them move. The picture of the killer or survivor goes with it; you can switch it off or pick your own.
+- New: the killer wheel and the survivor wheel show pictures, and the ladder shows your last ten matches.
+- New: eight looks for the 1v1 clocks and four for the timers, with the picture of the perk and the time running around it.
+
 ## 0.23.0 - 2026-12-29
 
 - New: an Overlays page for streams, streaks and matches. It has killer streak, survivor streak, all killers, copycat, streak as text, wins and losses, scoreboard, tournament, scrims, broadcast with teams and logos, ladder, event countdown, killer wheel, survivor wheel and crosshair. All are off until you switch them on. You count with a button or a key you pick; nothing is read from the game.

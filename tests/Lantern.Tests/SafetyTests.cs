@@ -27,7 +27,7 @@ public partial class SafetyTests
         "Assembly.Load", "LibraryImport", "GetDelegateForFunctionPointer", "TcpClient", "UdpClient", "Sockets.", "WebClient", "HttpListener",
     ];
 
-    private static string Root()
+    internal static string Root()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
         while (d is not null && !File.Exists(Path.Combine(d.FullName, "Directory.Build.props"))) d = d.Parent;
@@ -90,7 +90,7 @@ public partial class SafetyTests
     [Fact]
     public void Only_the_known_hosts_are_reachable()
     {
-        Assert.Equal(["api.anthropic.com", "api.github.com", "dbd.tricky.lol", .. ServerBlock.Regions.Select(r => $"dynamodb.{r.Code}.amazonaws.com").Order(StringComparer.Ordinal), "generativelanguage.googleapis.com", "hens333.com", "ip-ranges.amazonaws.com", "ntfy.sh", "release-assets.githubusercontent.com", "www.ibemeowing.xyz"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["api.anthropic.com", "api.github.com", "api2.deadbyqueue.com", "dbd.tricky.lol", "deadbydaylight.wiki.gg", .. ServerBlock.Regions.Select(r => $"dynamodb.{r.Code}.amazonaws.com").Order(StringComparer.Ordinal), "generativelanguage.googleapis.com", "hens333.com", "ip-ranges.amazonaws.com", "ntfy.sh", "release-assets.githubusercontent.com", "www.ibemeowing.xyz"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
         // one HttpClient in the whole program, and it is the guarded one
         var clients = Sources().Where(s => s.Text.Contains("SocketsHttpHandler", StringComparison.Ordinal) || s.Text.Contains("new HttpClient(", StringComparison.Ordinal)).Select(s => s.Name);
         Assert.Equal(["Net.cs"], clients);

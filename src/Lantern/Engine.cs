@@ -73,6 +73,9 @@ internal sealed class Engine : IDisposable
         Budget.Restore(Settings.UsedDay, Settings.UsedCount);
         _backup = new BackupModel(Budget);
         _http = GuardedHandler.CreateClient(Log);
+        Art = new GamePictures(_http, Path.Combine(home, "game pictures"));
+        Art.Came += () => _ui.BeginInvoke(() => PicturesCame?.Invoke());
+        Faces.Use(Art, () => Settings.Boards.Pictures);
         _duelClock.Tick += (_, _) => ShowDuel();
         _timersClock.Tick += (_, _) => ShowTimers();
         Duel.SetPlayers(Settings.DuelPlayers);
@@ -83,6 +86,9 @@ internal sealed class Engine : IDisposable
     }
 
     public HttpClient Http => _http;
+    public GamePictures Art { get; }
+    /// <summary>One that an overlay waits for is here.</summary>
+    public event Action? PicturesCame;
 
     public void Start()
     {
@@ -457,12 +463,12 @@ internal sealed class Engine : IDisposable
             _ = Task.Delay(8200).ContinueWith(_ => _ui.BeginInvoke(() => { if (DateTime.Now >= _previewUntil) Place(GameWindow.Find()); }), TaskScheduler.Default);
 
         if (Settings.DuelOn && (game?.InFront == true || DateTime.Now < _duelPreview))
-            _duelOverlay.ShowAt(OverlayPlacement.Duel(game?.Bounds ?? PrimaryScreen(), Settings.DuelPlace, Settings.DuelSize, DuelBoard.Aspect));
+            _duelOverlay.ShowAt(OverlayPlacement.Duel(game?.Bounds ?? PrimaryScreen(), Settings.DuelPlace, DuelBoard.HeightOf(Settings.DuelLook, Settings.DuelSize), DuelBoard.Aspect(Settings.DuelLook)));
         else if (_duelOverlay.IsVisible) _duelOverlay.Hide();
 
         var trying = DateTime.Now < _timersPreview;
         if (Settings.TimersOn && (_timers.Any && game?.InFront == true || trying))
-            _timersOverlay.ShowAt(OverlayPlacement.Timers(game?.Bounds ?? PrimaryScreen(), Settings.TimersRight, Settings.TimersSize, TimerRows, TimersOverlay.Aspect(TimerRows)));
+            _timersOverlay.ShowAt(OverlayPlacement.Timers(game?.Bounds ?? PrimaryScreen(), Settings.TimersRight, Settings.TimersSize, TimersOverlay.HeightOf(Settings.TimersLook, TimerRows), TimersOverlay.Aspect(Settings.TimersLook, TimerRows)));
         else if (_timersOverlay.IsVisible) _timersOverlay.Hide();
 
         if (_chatOverlay.HasLines && Settings.ChatArea.IsUsable && game?.InFront == true)
@@ -602,8 +608,8 @@ internal sealed class Engine : IDisposable
     private void ShowDuel()
     {
         CountDuel();
-        _duelOverlay.Board.Show(Duel, Settings.DuelNames);
-        _duelWindow?.Board.Show(Duel, Settings.DuelNames);
+        _duelOverlay.Board.Show(Duel, Settings.DuelNames, Settings.DuelLook, Settings.DuelColour);
+        _duelWindow?.Board.Show(Duel, Settings.DuelNames, Settings.DuelLook, Settings.DuelColour);
         DuelShown?.Invoke();
     }
 
@@ -646,7 +652,7 @@ internal sealed class Engine : IDisposable
     private void ShowTimers()
     {
         var trying = DateTime.Now < _timersPreview;
-        _timersOverlay.Show(_timers, Settings.Timers, Settings.TimersRight, all: trying);
+        _timersOverlay.Show(_timers, Settings.Timers, Settings.TimersRight, all: trying, Settings.TimersLook);
         _timersClock.IsEnabled = _timers.Any || trying;
         if (_timers.RanOut() && Settings.TimersSound) Ring();
         TimersShown?.Invoke();

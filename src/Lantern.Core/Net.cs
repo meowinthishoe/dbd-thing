@@ -36,6 +36,8 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
     public const string Callouts = "hens333.com";
     public const string Relay = "ntfy.sh";
     public const string News = "dbd.tricky.lol";
+    public const string Wiki = "deadbydaylight.wiki.gg";
+    public const string Queues = "api2.deadbyqueue.com";
     public const string Reports = "www.ibemeowing.xyz";
     public const string Releases = "api.github.com";
     public const string ReleaseFiles = "release-assets.githubusercontent.com";
@@ -47,6 +49,8 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
         [Callouts] = "Download callout maps",
         [Relay] = "Lobby (encrypted)",
         [News] = "Shrine, events and perks",
+        [Wiki] = "Pictures for the overlays",
+        [Queues] = "Queue times of the servers",
         [Reports] = "Send a bug report",
         [ServerPing.RangesHost] = "Addresses of the server regions",
         [Releases] = "Look for an update",

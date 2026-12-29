@@ -297,7 +297,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <CheckBox x:Name="DuelOnBox" Content="Show the clocks over the game" Click="DuelClicked" Margin="0,0,0,12"/>
-              <Border x:Name="DuelHost" Height="86" HorizontalAlignment="Left" Margin="0,0,0,14"/>
+              <Border x:Name="DuelHost" Height="100" MaxWidth="480" HorizontalAlignment="Left" Margin="0,0,0,14"/>
               <TextBlock x:Name="DuelLine" Style="{StaticResource Body}" Margin="0,0,0,12" Visibility="Collapsed"/>
               <WrapPanel x:Name="DuelButtons">
                 <Button x:Name="DuelStartButton" Style="{StaticResource Main}" MinWidth="110" Click="DuelStartClicked" Margin="0,0,8,8"/>
@@ -420,6 +420,8 @@
           <Border Style="{StaticResource CardBox}">
             <WrapPanel>
               <StackPanel Margin="0,0,20,0"><TextBlock Text="Place" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="DuelPlaceBox" Width="160" SelectionChanged="DuelPlaced"><ComboBoxItem Content="Top left" Tag="TopLeft"/><ComboBoxItem Content="Top middle" Tag="TopMiddle"/><ComboBoxItem Content="Top right" Tag="TopRight"/></ComboBox></StackPanel>
+              <StackPanel Margin="0,0,20,0"><TextBlock Text="Look" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="DuelLookBox" Width="130" SelectionChanged="DuelLookPicked" AutomationProperties.Name="Look of the clocks"/></StackPanel>
+              <StackPanel Margin="0,0,20,0"><TextBlock Text="Colour" Style="{StaticResource Label}" Margin="0,0,0,6"/><TextBox x:Name="DuelColourBox" Width="90" MaxLength="7" TextChanged="DuelColourTyped" ToolTip="Like #E8559F. Empty for the colour of the look." AutomationProperties.Name="Colour of the clocks, like #E8559F"/></StackPanel>
               <StackPanel Width="190"><TextBlock x:Name="DuelSizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="DuelSizeSlider" Minimum="5" Maximum="16" ValueChanged="DuelSized"/></StackPanel>
             </WrapPanel>
           </Border>
@@ -448,6 +450,7 @@
           <Border Style="{StaticResource CardBox}">
             <WrapPanel>
               <StackPanel Margin="0,0,20,0"><TextBlock Text="Place" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="TimersPlaceBox" Width="160" SelectionChanged="TimersPlaced"><ComboBoxItem Content="Left" Tag="left"/><ComboBoxItem Content="Right" Tag="right"/></ComboBox></StackPanel>
+              <StackPanel Margin="0,0,20,0"><TextBlock Text="Look" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="TimersLookBox" Width="130" SelectionChanged="TimersLookPicked" AutomationProperties.Name="Look of the timers"/></StackPanel>
               <StackPanel Width="190"><TextBlock x:Name="TimersSizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="TimersSizeSlider" Minimum="3" Maximum="6" ValueChanged="TimersSized"/></StackPanel>
             </WrapPanel>
           </Border>
@@ -489,6 +492,10 @@
                     <StackPanel Margin="0,0,20,10"><TextBlock Text="Theme" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="BoardThemeBox" Width="150" SelectionChanged="BoardThemePicked" AutomationProperties.Name="Theme"/></StackPanel>
                     <StackPanel Margin="0,0,20,10"><TextBlock Text="Colour" Style="{StaticResource Label}" Margin="0,0,0,6"/><StackPanel Orientation="Horizontal"><WrapPanel x:Name="BoardColours"/><TextBox x:Name="BoardColourBox" Width="90" MaxLength="7" TextChanged="BoardColourTyped" ToolTip="Like #F2A33A. Empty for the colour of the theme." AutomationProperties.Name="Colour, like #F2A33A"/></StackPanel></StackPanel>
                   </WrapPanel>
+                  <StackPanel x:Name="BoardPicturePart" Margin="0,0,0,10">
+                    <CheckBox x:Name="BoardPictureBox" Content="Show the picture of the killer or survivor" Click="BoardPictureClicked" Margin="0,0,0,8"/>
+                    <WrapPanel><Button x:Name="BoardOwnPictureButton" Click="BoardOwnPictureClicked" Margin="0,0,8,0"/><Button x:Name="BoardUsualPictureButton" Content="Back to the usual one" Click="BoardUsualPictureClicked"/></WrapPanel>
+                  </StackPanel>
                   <Button Content="Use this look for all overlays" Click="BoardLookForAllClicked" HorizontalAlignment="Left" Margin="0,0,0,12"/>
                   <StackPanel Margin="0,0,20,10" Width="220" HorizontalAlignment="Left"><TextBlock x:Name="BoardSizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="BoardSizeSlider" Minimum="40" Maximum="300" ValueChanged="BoardSlid"/></StackPanel>
                 </StackPanel>

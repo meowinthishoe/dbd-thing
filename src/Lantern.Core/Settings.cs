@@ -67,6 +67,9 @@ public sealed class Settings
     [JsonIgnore] public IReadOnlyList<string> DuelNames => [DuelNameA, DuelNameB, DuelNameC, DuelNameD];
     public string DuelPlace { get; set; } = "TopMiddle";       // TopLeft | TopMiddle | TopRight
     public int DuelSize { get; set; } = 8;                     // percent of the game's height
+    public string DuelLook { get; set; } = DuelLooks[0];
+    public string DuelColour { get; set; } = "";               // like #E8559F; empty for that of the look
+    public static readonly string[] DuelLooks = ["Classic", "Glass", "Circles", "Nostalgia", "Arcade", "Strip", "Slate", "Lantern"];
     public string DuelKeys { get; set; } = "F1";
     public string DuelSwitchKeys { get; set; } = "F2";
     public string DuelClearKeys { get; set; } = "F3";
@@ -82,6 +85,8 @@ public sealed class Settings
     public bool TimersOn { get; set; }                         // only then are their keys taken from other programs
     public bool TimersRight { get; set; }                      // on the right side of the game instead of the left one
     public int TimersSize { get; set; } = 4;                   // of each, in percent of the game's height
+    public string TimersLook { get; set; } = TimerLooks[0];
+    public static readonly string[] TimerLooks = ["Icons", "Bars", "Numbers", "List"];
     public bool TimersSound { get; set; }                      // a short tone when one has run out
     public List<TimerSetup> Timers { get; set; } = [];         // at least three, see Checked
     private static readonly int[] UsualSeconds = [60, 30, 10];
@@ -220,6 +225,9 @@ public sealed class Settings
         DuelPlayers = Math.Clamp(DuelPlayers, 2, Duel.MostPlayers);
         if (DuelPlace is not ("TopLeft" or "TopMiddle" or "TopRight")) DuelPlace = "TopMiddle";
         DuelSize = Math.Clamp(DuelSize, 5, 16);
+        if (!DuelLooks.Contains(DuelLook)) DuelLook = DuelLooks[0];
+        if (!BoardFrame.IsColour(DuelColour)) DuelColour = "";
+        if (!TimerLooks.Contains(TimersLook)) TimersLook = TimerLooks[0];
         // somebody may have picked one of these for the map long before there was a reply or a 1v1
         var used = new List<string> { MapKeys, ChatKeys, SearchKeys };
         ReplyKeys = Free(ReplyKeys, ["Ctrl+Alt+R", "Ctrl+Alt+G", "Ctrl+Alt+Y", "Ctrl+Alt+H"]);

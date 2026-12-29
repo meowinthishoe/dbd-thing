@@ -166,6 +166,7 @@ public partial class MainWindow : Window
         _engine.GameSeen += _ => { if (SetupCard.IsVisible) ShowSetup(); };
         _engine.GameSeen += LendKeys;
         _engine.GameSeen += _ => _desk.Refresh();
+        _engine.PicturesCame += () => { _desk.Refresh(); ShowBoardPreview(); };
         _engine.Log.Added += e => Dispatcher.BeginInvoke(() =>
         {
             NoNet.Visibility = Visibility.Collapsed;
@@ -808,6 +809,8 @@ public partial class MainWindow : Window
         ShowPhrases();
         ShowDuelLobby();
         Pick(DuelPlaceBox, s.DuelPlace);
+        DuelLookBox.ItemsSource = Settings.DuelLooks;
+        (DuelLookBox.SelectedItem, DuelColourBox.Text) = (s.DuelLook, s.DuelColour);
         DuelSizeSlider.Value = s.DuelSize;
         _engine.RefreshDuel(preview: false);
         ShowDuel();
@@ -1297,7 +1300,7 @@ public partial class MainWindow : Window
     private void ShowDuel()
     {
         var (s, d) = (_engine.Settings, _engine.Duel);
-        _board.Show(d, s.DuelNames);
+        _board.Show(d, s.DuelNames, s.DuelLook, s.DuelColour);
         DuelLine.Visibility = d.Players > 2 ? Visibility.Visible : Visibility.Collapsed;
         if (d.Players > 2)
             DuelLine.Text = (d.Change is { } change ? $"Next: {Who(change.In)} comes in for {Who(change.Out)}." : $"Waiting: {string.Join(", then ", d.Waiting.Select(Who))}.") +
@@ -1440,6 +1443,27 @@ public partial class MainWindow : Window
         _engine.Settings.DuelPlace = Picked(DuelPlaceBox);
         _engine.RefreshDuel(preview: true);
         _engine.Save();
+    }
+
+    private void DuelLookPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || DuelLookBox.SelectedItem is not string look) return;
+        _engine.Settings.DuelLook = look;
+        _engine.RefreshDuel(preview: true);
+        ShowDuel();
+        _engine.Save();
+    }
+
+    private void DuelColourTyped(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        var good = DuelColourBox.Text.Length == 0 || BoardFrame.IsColour(DuelColourBox.Text);
+        DuelColourBox.Foreground = good ? (Brush)FindResource("Ink") : Look.Bad;
+        if (!good) return;
+        _engine.Settings.DuelColour = DuelColourBox.Text;
+        _engine.RefreshDuel(preview: true);
+        ShowDuel();
+        _engine.SaveSoon();
     }
 
     private void DuelSized(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1717,6 +1741,8 @@ public partial class MainWindow : Window
             TimerAddBox.SelectedIndex = 0;
         }
         Pick(TimersPlaceBox, s.TimersRight ? "right" : "left");
+        TimersLookBox.ItemsSource = Settings.TimerLooks;
+        TimersLookBox.SelectedItem = s.TimersLook;
         TimersSizeSlider.Value = s.TimersSize;
         _engine.RefreshTimers(preview: false);
         ShowTimers();
@@ -1791,6 +1817,14 @@ public partial class MainWindow : Window
     {
         if (_loading || e.AddedItems.Count == 0) return;
         _engine.Settings.TimersRight = Picked(TimersPlaceBox) == "right";
+        _engine.RefreshTimers(preview: true);
+        _engine.Save();
+    }
+
+    private void TimersLookPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || TimersLookBox.SelectedItem is not string look) return;
+        _engine.Settings.TimersLook = look;
         _engine.RefreshTimers(preview: true);
         _engine.Save();
     }

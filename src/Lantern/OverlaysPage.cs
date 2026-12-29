@@ -174,6 +174,13 @@ public partial class MainWindow
         BoardColourBox.Text = f.Colour;
         (BoardSizeSlider.Value, BoardOpacitySlider.Value, BoardLockBox.IsChecked) = (f.Size, f.Opacity, f.Locked);
         SayBoardSize();
+        var who = Who(b.Data);
+        BoardPicturePart.Visibility = who is not null || _picked is BoardKind.KillerWheel or BoardKind.SurvivorWheel ? Visibility.Visible : Visibility.Collapsed;
+        BoardPictureBox.IsChecked = f.Picture;
+        BoardPictureBox.Content = who is not null ? "Show the picture of the killer or survivor" : "Show pictures while at most 16 are on the wheel";
+        BoardOwnPictureButton.Visibility = who is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        BoardOwnPictureButton.Content = $"Own picture for {who}";
+        BoardUsualPictureButton.Visibility = who is { Length: > 0 } && b.Pictures.ContainsKey(who) ? Visibility.Visible : Visibility.Collapsed;
         FillBoardKeys();
         _boardFilling = false;
     }
@@ -212,6 +219,27 @@ public partial class MainWindow
     private void BoardLockClicked(object sender, RoutedEventArgs e) { BoardFrame.Locked = BoardLockBox.IsChecked == true; BoardsChanged(); }
     private void BoardPutBackClicked(object sender, RoutedEventArgs e) { (BoardFrame.X, BoardFrame.Y) = (null, null); BoardsChanged(); }
     private void BoardThemePicked(object sender, SelectionChangedEventArgs e) => Dress(f => f.Theme = BoardTheme.Named(BoardThemeBox.SelectedItem as string).Name);
+
+    /// <summary>Whose picture the board shows; null when it is not about somebody.</summary>
+    private string? Who(BoardData d) => _picked switch { BoardKind.KillerStreak or BoardKind.AllKillers => d.Killer, BoardKind.SurvivorStreak => d.Survivor, BoardKind.Broadcast => d.CastKiller, _ => null };
+
+    private void BoardPictureClicked(object sender, RoutedEventArgs e) { BoardFrame.Picture = BoardPictureBox.IsChecked == true; BoardsChanged(); }
+
+    private void BoardOwnPictureClicked(object sender, RoutedEventArgs e)
+    {
+        if (Who(_engine.Settings.Boards.Data) is not { Length: > 0 } who) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Picture for " + who, Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        if (dialog.ShowDialog(this) != true) return;
+        if (Pictures.Load(dialog.FileName, 64) is null) { NoteBoard("That file is not a picture Windows can show."); return; }
+        _engine.Settings.Boards.Pictures[who] = dialog.FileName;
+        BoardsChanged();
+    }
+
+    private void BoardUsualPictureClicked(object sender, RoutedEventArgs e)
+    {
+        if (Who(_engine.Settings.Boards.Data) is { } who) _engine.Settings.Boards.Pictures.Remove(who);
+        BoardsChanged();
+    }
 
     private void BoardColourTyped(object sender, TextChangedEventArgs e)
     {
@@ -406,7 +434,8 @@ public partial class MainWindow
                 (string Id, string Text)[] sources = [("killer", "Killer streak"), ("survivor", "Survivor streak"), ("all", "All killers"), ("copycat", "Copycat"), ("winloss", "Wins and losses")];
                 Words(row, "Words before it", d.TextWords, (x, v) => x.TextWords = v, 40);
                 Choose(row, "Number", sources.Select(s => s.Text), sources.First(s => s.Id == d.TextOf).Text, (x, v) => x.TextOf = sources.First(s => s.Text == v).Id);
-                Say("It counts along with the overlay it takes the number from. The theme Clear shows it without anything behind it.");
+                BoardFields.Children.Add(TickBox("The best one, too", d.TextBest, (x, on) => x.TextBest = on));
+                Say("It counts along with the overlay it takes the number from.");
                 break;
             case BoardKind.WinLoss:
                 Words(row, "Title", d.WinTitle, (x, v) => x.WinTitle = v, 40);
@@ -435,6 +464,7 @@ public partial class MainWindow
                 row = NewRow();
                 Words(row, "Opponent", d.LadderOther, (x, v) => x.LadderOther = v);
                 Words(row, "Rank of the opponent", d.LadderOtherRank, (x, v) => x.LadderOtherRank = v, 20, 150);
+                Words(row, "Last matches, like WWLW", d.LadderLast, (x, v) => x.LadderLast = Boards.Lately(v.ToUpperInvariant()), 10, 150);
                 break;
             case BoardKind.Countdown: EventFields(row, d); break;
             case BoardKind.KillerWheel:
