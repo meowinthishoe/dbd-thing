@@ -29,7 +29,7 @@ jobs:
           v=$(sed -n 's:.*<Version>\([0-9]*\.[0-9]*\.[0-9]*\)</Version>.*:\1:p' Directory.Build.props)
           test -n "$v" && echo "version=$v" >> "$GITHUB_OUTPUT"
       - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
-      - run: dotnet restore src/Lantern --locked-mode && dotnet restore tests/Lantern.Tests --locked-mode
+      - run: dotnet restore src/Lantern --locked-mode && dotnet restore src/Lantern.Servers --locked-mode && dotnet restore tests/Lantern.Tests --locked-mode
       - run: ./build.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: setup, path: dist, if-no-files-found: error, retention-days: 7 }
@@ -60,6 +60,82 @@ jobs:
           Get-Content selftest/result.json -ErrorAction Continue
           if (-not $done) { $p.Kill(); throw 'self-test did not finish' }
           if ($p.ExitCode) { throw "self-test: $($p.ExitCode)" }
+
+          # the server blocker: hosts file and firewall as asked, and everything as before afterwards
+          $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+          $before = (Get-FileHash $hosts).Hash
+          $game = "$env:RUNNER_TEMP\DeadByDaylight-Win64-Shipping.exe"
+          Copy-Item "$env:SystemRoot\System32\notepad.exe" $game
+          function Servers($words) { $p = Start-Process "$app\Lantern.Servers.exe" -ArgumentList $words -Wait -PassThru; $p.ExitCode }
+          $ranges = 0..699 | ForEach-Object { "198.$([Math]::Floor($_ / 256)).$($_ % 256).0/24" }
+          @{ Allowed = @('eu-central-1'); Programs = @($game); Ranges = $ranges; Relays = @('15.177.0.0/21', '15.177.8.0/21') } | ConvertTo-Json | Set-Content job.json
+          $code = Servers 'apply', "$PWD\job.json"
+          if ($code) { throw "servers apply: $code" }
+          $rules = @(Get-NetFirewallRule -Group 'Lantern servers')
+          $rules | Format-List DisplayName, Enabled, Direction, Action | Out-Host
+          $covered = ($rules | Get-NetFirewallAddressFilter | ForEach-Object { @($_.RemoteAddress).Count } | Measure-Object -Sum).Sum
+          if ($covered -ne 702) { throw "the firewall rules hold $covered of 702 ranges" }
+          $anywhere = @($rules | Get-NetFirewallPortFilter | Where-Object { $_.RemotePort -eq 'Any' }).Count
+          if ($anywhere -ne 1) { throw "$anywhere rules for the relays" }
+          if (@($rules | Where-Object { $_.Action -ne 'Block' -or $_.Direction -ne 'Outbound' }).Count) { throw 'a wrong rule' }
+          if ((Resolve-DnsName gamelift.us-east-1.amazonaws.com -Type A).IPAddress -ne '0.0.0.0') { throw 'a blocked region is still found' }
+          if ((Get-Content $hosts) -match '^0\.0\.0\.0 .*eu-central-1') { throw 'the picked region is blocked' }
+          '{ "Allowed": ["eu-central-1"], "Programs": ["C:\\Windows\\notepad.exe"], "Ranges": ["198.0.0.0/24"] }' | Set-Content bad.json
+          if ((Servers 'apply', "$PWD\bad.json") -ne 4) { throw 'a job for another program was not refused' }
+          $code = Servers 'off'
+          if ($code) { throw "servers off: $code" }
+          if (Get-NetFirewallRule -Group 'Lantern servers' -ErrorAction SilentlyContinue) { throw 'firewall rules are left' }
+          if ((Get-FileHash $hosts).Hash -ne $before) { Get-Content $hosts; throw 'the hosts file is not as before' }
+          'servers: ok'
+
+          # the server tracker: hears the packets of the program it is told about, and leaves nothing running
+          function Watching {
+            $name = 'lantern-' + [guid]::NewGuid().ToString('N')
+            $pipe = [IO.Pipes.NamedPipeServerStream]::new($name, 'InOut', 1, 'Byte', 'Asynchronous')
+            $p = Start-Process "$app\Lantern.Servers.exe" -ArgumentList 'watch', $name -PassThru
+            $null = $p.Handle
+            if (-not $pipe.WaitForConnectionAsync().Wait(20000)) { throw "the tracker did not come: $($p.HasExited) $($p.ExitCode)" }
+            $pipe, $p
+          }
+          $pipe, $p = Watching
+          $from = [IO.StreamReader]::new($pipe)
+          $address = ([Net.Dns]::GetHostAddresses('stun.l.google.com') | Where-Object AddressFamily -eq 'InterNetwork')[0].ToString()
+          $udp = [Net.Sockets.UdpClient]::new()
+          $ask = [byte[]](0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42) + [byte[]](1..12)
+          $null = $from.ReadLine()
+          for ($i = 0; $i -lt 30; $i++) { $null = $udp.Send($ask, 20, $address, 19302) }
+          Start-Sleep 2
+          if ($from.ReadLine() + $from.ReadLine()) { throw 'the tracker told something before it knew the program' }
+          $pipe.Write([Text.Encoding]::ASCII.GetBytes("$PID`n"))
+          Start-Sleep 1
+          $told = foreach ($round in 1..5) { for ($i = 0; $i -lt 30; $i++) { $null = $udp.Send($ask, 20, $address, 19302) }; $from.ReadLine() }
+          $told | ForEach-Object { "tracker: $_" }
+          $packets = ($told -split ';' | Where-Object { $_ -match "^$([regex]::Escape($address)) 19302 (\d+)$" } | ForEach-Object { [int]$Matches[1] } | Measure-Object -Sum).Sum
+          if ($packets -lt 60) { throw "the tracker heard $packets packets" }
+          "tracker: $packets packets heard, 150 sent (more than 150: the answers too)"
+          $pipe.Dispose()
+          if (-not $p.WaitForExit(15000)) { throw 'the tracker goes on without Lantern' }
+          if ($p.ExitCode) { throw "tracker: $($p.ExitCode)" }
+          "tracker: $([Math]::Round($p.TotalProcessorTime.TotalMilliseconds)) ms of the processor in all"
+          function Left { logman query 'Lantern servers' -ets *> $null; $LASTEXITCODE -eq 0 }
+          if (Left) { throw 'the tracing goes on' }
+          function Runs($pipe, $p) { if ($null -eq [IO.StreamReader]::new($pipe).ReadLine()) { throw "the tracker did not start: $($p.WaitForExit(5000)) $($p.ExitCode)" } }
+          foreach ($round in 1..5) {                            # off and on again at once
+            $pipe, $p = Watching
+            Runs $pipe $p
+            if (-not (Left)) { throw 'it says that it runs, and no tracing is there' }
+            $pipe.Dispose()
+            if (-not $p.WaitForExit(15000) -or $p.ExitCode) { throw "tracker, round ${round}: $($p.ExitCode)" }
+          }
+          $pipe, $p = Watching                                  # ended by force, the next step cleans up
+          Runs $pipe $p
+          $p.Kill(); $p.WaitForExit()
+          if (-not (Left)) { throw 'nothing to clean up: this test is wrong' }
+          if (Servers 'off') { throw 'servers off' }
+          if (Left) { throw 'the tracing of a killed tracker goes on' }
+          if ((Servers 'watch', 'spoolss') -ne 4) { throw 'a foreign pipe was not refused' }
+          $global:LASTEXITCODE = 0
+          'tracker: ok'
 
           # the self-test's drawings stand in for the clocks, so that builds do not load them from the site every time
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lantern" | Out-Null
@@ -98,9 +174,13 @@ jobs:
           if (Test-Path "$env:LOCALAPPDATA\Lantern\errors.txt") { Get-Content "$env:LOCALAPPDATA\Lantern\errors.txt"; throw 'errors while running' }
           'hidden start: ok'
 
+          # removing Lantern also takes its lines out of the hosts file
+          @{ Allowed = @('eu-central-1'); Programs = @(); Ranges = @() } | ConvertTo-Json | Set-Content job.json
+          if (Servers 'apply', "$PWD\job.json") { throw 'servers apply' }
           Start-Process "$app\Uninstall.exe" -ArgumentList '/S' -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep 1 }
           if (Test-Path $app) { throw 'files are left after uninstalling' }
+          if ((Get-FileHash $hosts).Hash -ne $before) { throw 'regions stay blocked after uninstalling' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: selftest, path: selftest, if-no-files-found: ignore, retention-days: 7 }

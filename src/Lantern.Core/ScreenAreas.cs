@@ -63,7 +63,7 @@ public static class OverlayPlacement
     }
 
     /// <summary>The clocks of a 1v1, at the top where nothing is read.</summary>
-    public static PixelRect Duel(PixelRect game, string place, int sizePercent, double aspect)
+    public static PixelRect Duel(PixelRect game, string place, double sizePercent, double aspect)
     {
         var margin = game.Height / 60;
         double h = Math.Max(40, game.Height * Math.Clamp(sizePercent, 3, 30) / 100.0), w = h * aspect;
@@ -77,15 +77,15 @@ public static class OverlayPlacement
     /// <summary>
     /// The countdowns: below the top of the game, where the clocks of a 1v1 may be, and above everything that is read.
     /// </summary>
-    /// <param name="rows">How many there is room for, shown or not.</param>
-    public static PixelRect Timers(PixelRect game, bool right, int sizePercent, int rows, double aspect)
+    /// <param name="rows">How many there is room for, shown or not, in rows of the plain list.</param>
+    public static PixelRect Timers(PixelRect game, bool right, int sizePercent, double rows, double aspect)
     {
         var margin = game.Height / 60;
         var bottom = game.Y + Area.MainMenu.Y * game.Height - 1;
         double h = game.Height * Math.Clamp(sizePercent, 3, 6) * rows / 100.0, w = h * aspect;
-        var shrink = Math.Min(1, (game.Width - 2 * margin) / w);
+        var y = game.Y + game.Height * 0.18;
+        var shrink = Math.Min(1, Math.Min((game.Width - 2 * margin) / w, (bottom - y) / h));
         (w, h) = (w * shrink, h * shrink);
-        var y = Math.Min(game.Y + game.Height * 0.18, bottom - h);
         return new PixelRect(right ? game.Right - margin - (int)w : game.X + margin, (int)y, Math.Max(1, (int)w), Math.Max(1, (int)h));
     }
 

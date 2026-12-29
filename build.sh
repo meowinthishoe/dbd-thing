@@ -5,6 +5,8 @@ cd "$(dirname "$0")"
 version=$(sed -n 's:.*<Version>\([0-9.]*\)</Version>.*:\1:p' Directory.Build.props)
 rm -rf publish dist && mkdir dist
 dotnet publish src/Lantern -c Release -o publish -p:DebugType=none -nologo
+# the part with administrator rights shares the .NET files of the program above
+dotnet publish src/Lantern.Servers -c Release -o publish -p:DebugType=none -nologo
 cp THIRD-PARTY.md publish/
 LANTERN_PROGRAM="$PWD/publish" dotnet test tests/Lantern.Tests -nologo       # includes a look into the finished program
 makensis -V2 -DVERSION="$version" installer/lantern.nsi

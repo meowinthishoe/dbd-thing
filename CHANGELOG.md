@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.24.0 - 2026-12-29
+
+- New: an Overlays page for streams, streaks and matches. It has killer streak, survivor streak, all killers, copycat, streak as text, wins and losses, scoreboard, tournament, scrims, broadcast with teams and logos, ladder, event countdown, killer wheel, survivor wheel and crosshair. All are off until you switch them on. You count with a button or a key you pick; nothing is read from the game.
+- New: 25 themes for the overlays, with ribbons, badges, glass, comic, burning letters and more, and with your own colour, size and opacity. The picture of the killer or survivor goes with it; you can switch it off or pick your own. Drag an overlay to its place, then lock it so that clicks go through. OBS can capture each one by its name.
+- New: eight looks for the 1v1 clocks and four for the timers, with the picture of the perk and the time running around it.
+- New: up to 12 timers instead of three, up to an hour each. Pick one from a list of perks and powers, or make your own.
+- New: in the second run of a 1v1 the clock turns orange when the time to beat is near, red in the last ten seconds, and green once it is beaten.
+- New: a Servers page. Tick the regions you want to play in, press Apply, and the game cannot reach the others, nor Amazon's relays there. Windows asks for administrator rights for it. Removing Lantern allows all regions again.
+- New: the Servers page also shows the ping to each region and how long killers and survivors wait there, from Dead by Queue.
+- New: "Show my server" on the Servers page says which region you play in, also over the game when a match starts. Behind a relay it is an estimate. Windows asks for administrator rights for it, and it runs until you press Stop or close Lantern.
+
 ## 0.21.0 - 2026-12-27
 
 - New: "Report a problem" at the bottom of the Settings page. Write what went wrong, and it is sent to the maker of Lantern. Sending is off until you switch on "Send bug reports"; until then the report is only copied. It also holds what you did in Lantern in the last 20 minutes, like the buttons you pressed. What gets sent is written next to the switch.

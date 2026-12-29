@@ -159,49 +159,6 @@ internal sealed class ChatOverlay : OverlayWindow
     }
 }
 
-/// <summary>The two clocks of a 1v1 with the score between them. Drawn on the 1v1 page and over the game.</summary>
-internal sealed class DuelBoard : Viewbox
-{
-    private const double Side = 170, Middle = 84, Tall = 64;
-    public const double Aspect = (2 * Side + Middle) / Tall;
-
-    private readonly TextBlock[] _names = [Line(15), Line(15)], _times = [Line(30), Line(30)];
-    private readonly TextBlock _score = Line(24);
-
-    public DuelBoard()
-    {
-        Stretch = Stretch.Uniform;
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(Player(0));
-        row.Children.Add(new Grid { Width = Middle, Children = { _score } });
-        row.Children.Add(Player(1));
-        Child = new Border { Height = Tall, Background = new SolidColorBrush(Color.FromArgb(200, 16, 18, 22)), CornerRadius = new CornerRadius(8), Child = row };
-
-        StackPanel Player(int p) => new() { Width = Side, VerticalAlignment = VerticalAlignment.Center, Children = { _names[p], _times[p] } };
-    }
-
-    private static TextBlock Line(double size) => new()
-    {
-        FontSize = size, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0, 6, 0),
-    };
-
-    /// <param name="names">Of all players; the board shows the two who play.</param>
-    public void Show(Duel duel, IReadOnlyList<string> names)
-    {
-        for (var p = 0; p < 2; p++)
-        {
-            var name = Duel.Name(names[duel.On(p)], duel.On(p));
-            _names[p].Text = duel.Winner == p ? name + " wins" : name;
-            _names[p].Foreground = duel.Winner == p ? Look.Good : !duel.Finished && duel.Turn == p ? Look.Amber : Brushes.LightGray;       // whose run it is
-            var counting = duel.Count > 0 && duel.Turn == p;
-            _times[p].Text = counting ? duel.Count.ToString() : Duel.Text(duel.Time(p));
-            _times[p].Foreground = counting ? Look.Amber : duel.Ahead(p) ? Look.Good : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
-        }
-        _score.Text = $"{duel.Score(0)} : {duel.Score(1)}";
-    }
-}
-
 internal sealed class DuelOverlay : OverlayWindow
 {
     public DuelBoard Board { get; } = new();
@@ -242,51 +199,6 @@ internal sealed class DuelWindow : Window
     }
 
     private void Tell() { if (WindowState == WindowState.Normal && Spots.Of(this) is { } spot) Moved?.Invoke(spot); }
-}
-
-/// <summary>The countdowns that run, one below the other. The free rows stay empty, so that none of them jumps.</summary>
-internal sealed class TimersOverlay : OverlayWindow
-{
-    private const double Wide = 190, Tall = 40;
-    public const double Aspect = Wide / (Timers.Count * Tall);
-
-    private readonly Border[] _rows = new Border[Timers.Count];
-    private readonly TextBlock[] _names = new TextBlock[Timers.Count], _left = new TextBlock[Timers.Count];
-
-    public TimersOverlay()
-    {
-        Title = "Lantern timers";
-        var all = new StackPanel { Width = Wide };
-        for (var i = 0; i < Timers.Count; i++)
-        {
-            _names[i] = new TextBlock { FontSize = 15, Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            _left[i] = new TextBlock { FontSize = 23, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
-            var row = new DockPanel { Margin = new Thickness(10, 0, 10, 0) };
-            DockPanel.SetDock(_left[i], Dock.Right);
-            row.Children.Add(_left[i]);
-            row.Children.Add(_names[i]);
-            _rows[i] = new Border { Height = Tall - 4, Margin = new Thickness(0, 0, 0, 4), Background = new SolidColorBrush(Color.FromArgb(200, 16, 18, 22)), CornerRadius = new CornerRadius(6), Child = row };
-            all.Children.Add(_rows[i]);
-        }
-        Content = new Viewbox { Stretch = Stretch.Uniform, Child = all };
-    }
-
-    /// <param name="all">Also those that do not run, to try size and place.</param>
-    public void Show(Timers timers, IReadOnlyList<TimerSetup> setup, bool right, bool all)
-    {
-        ((Viewbox)Content).HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        for (var i = 0; i < Timers.Count; i++)
-        {
-            var left = timers.Left(i) ?? (all ? TimeSpan.FromSeconds(setup[i].Seconds) : null);
-            _rows[i].Visibility = left is null ? Visibility.Hidden : Visibility.Visible;
-            if (left is not { } t) continue;
-            _names[i].Text = TimerName(setup[i], i);
-            _left[i].Text = Timers.Text(t);
-            _left[i].Foreground = t == TimeSpan.Zero ? Look.Good : t.TotalSeconds <= 5 ? Look.Amber : Brushes.White;
-        }
-    }
-
-    public static string TimerName(TimerSetup t, int i) => t.Name.Length > 0 ? t.Name : $"Timer {i + 1}";
 }
 
 /// <summary>Says for a moment what a key did, for keys whose work cannot be seen: a phrase that was copied.</summary>

@@ -121,6 +121,12 @@ public sealed class Duel(Func<TimeSpan>? clock = null)
     /// <summary>In front of a run of the other that is over: during the second run it says when the round is won.</summary>
     public bool Ahead(int player) => _now.Done[1 - player] && Hundredths(Time(player)) > Hundredths(Time(1 - player));
 
+    /// <summary>So long before the time of the other is reached the clock turns amber, and in the last ten seconds red.</summary>
+    public static readonly TimeSpan Near = TimeSpan.FromSeconds(30), VeryNear = TimeSpan.FromSeconds(10);
+
+    /// <summary>What is missing to win the round; null when this is not the second run, or it is won.</summary>
+    public TimeSpan? Missing(int player) => Running && Turn == player && _now.Done[1 - player] && Count == 0 && !Ahead(player) ? _now.Time[1 - player] - Time(player) : null;
+
     public void StartOrStop()
     {
         if (_clock() - _pressedElsewhere < BothPressed) return;

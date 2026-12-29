@@ -5,7 +5,7 @@ namespace Lantern.Core;
 /// <summary>One of the countdowns: a name, how long it takes, and its key.</summary>
 public sealed class TimerSetup
 {
-    public const int Shortest = 1, Longest = 600;
+    public const int Shortest = 1, Longest = 3600;
 
     public string Name { get; set; } = "";
     public int Seconds { get; set; } = 60;
@@ -18,14 +18,14 @@ public sealed class TimerSetup
 /// </summary>
 public sealed class Timers(Func<TimeSpan>? clock = null)
 {
-    public const int Count = 3;
+    public const int Fewest = 3, Most = 12;
 
     /// <summary>So long a timer that has run out stays, to be noticed.</summary>
     public static readonly TimeSpan Lingers = TimeSpan.FromSeconds(3);
 
     private readonly Func<TimeSpan> _clock = clock ?? (() => Stopwatch.GetElapsedTime(0));
-    private readonly TimeSpan?[] _ends = new TimeSpan?[Count];
-    private readonly bool[] _told = new bool[Count];
+    private readonly TimeSpan?[] _ends = new TimeSpan?[Most];
+    private readonly bool[] _told = new bool[Most];
 
     public void StartOrStop(int timer, int seconds)
     {
@@ -35,11 +35,24 @@ public sealed class Timers(Func<TimeSpan>? clock = null)
 
     public void Clear() => Array.Clear(_ends);
 
+    /// <summary>One was taken out of the list: those behind it move up.</summary>
+    public void Remove(int timer)
+    {
+        for (var i = timer; i < Most; i++) (_ends[i], _told[i]) = i + 1 < Most ? (_ends[i + 1], _told[i + 1]) : (null, false);
+    }
+
+    /// <summary>So many fit on the screen. With more timers than that only those that run are shown, one after the other.</summary>
+    public const int Rows = 6;
+
+    /// <summary>Which timer is in which row; null for a free one.</summary>
+    public IReadOnlyList<int?> InRows(int count) => count <= Rows ? [.. Enumerable.Range(0, count).Select(i => (int?)i)]
+        : [.. Enumerable.Range(0, count).Where(i => Left(i) is not null).Take(Rows).Select(i => (int?)i).Concat(Enumerable.Repeat((int?)null, Rows)).Take(Rows)];
+
     /// <summary>Whether one has run out since this was asked last. One that was stopped has not.</summary>
     public bool RanOut()
     {
         var any = false;
-        for (var i = 0; i < Count; i++)
+        for (var i = 0; i < Most; i++)
             if (!_told[i] && _ends[i] is { } end && end <= _clock()) any = _told[i] = true;
         return any;
     }
@@ -53,7 +66,7 @@ public sealed class Timers(Func<TimeSpan>? clock = null)
         return -left < Lingers ? TimeSpan.Zero : null;
     }
 
-    public bool Any => Enumerable.Range(0, Count).Any(t => Left(t) is not null);
+    public bool Any => Enumerable.Range(0, Most).Any(t => Left(t) is not null);
 
     /// <summary>Whole seconds, so that it says 60 at the start and 0 only at the end.</summary>
     public static string Text(TimeSpan left)

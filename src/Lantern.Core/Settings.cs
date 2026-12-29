@@ -27,6 +27,13 @@ public sealed class Settings
 
     public bool SendReports { get; set; }                      // a bug report may be sent; until then it is only copied
 
+    // Servers: only what is picked on the page. What is blocked stands in the hosts file.
+    public List<string> ServersAllowed { get; set; } = [];     // codes of regions; empty for all
+    public bool ServersFirewall { get; set; } = true;
+    public bool ServersRelays { get; set; } = true;            // relays in the other regions, too
+    public bool ServersSay { get; set; } = true;               // the region, in the game, when the tracker finds it
+    public string GamePlace { get; set; } = "";                // picked by the user when the game was not found
+
     // Perks, by their names
     public List<string> PerksMissing { get; set; } = [];       // the player does not have them: never rolled
     public List<string> PerksWanted { get; set; } = [];        // said when one is in the shrine
@@ -62,6 +69,9 @@ public sealed class Settings
     [JsonIgnore] public IReadOnlyList<string> DuelNames => [DuelNameA, DuelNameB, DuelNameC, DuelNameD];
     public string DuelPlace { get; set; } = "TopMiddle";       // TopLeft | TopMiddle | TopRight
     public int DuelSize { get; set; } = 8;                     // percent of the game's height
+    public string DuelLook { get; set; } = DuelLooks[0];
+    public string DuelColour { get; set; } = "";               // like #E8559F; empty for that of the look
+    public static readonly string[] DuelLooks = ["Classic", "Glass", "Circles", "Nostalgia", "Arcade", "Strip", "Slate", "Lantern"];
     public string DuelKeys { get; set; } = "F1";
     public string DuelSwitchKeys { get; set; } = "F2";
     public string DuelClearKeys { get; set; } = "F3";
@@ -71,12 +81,16 @@ public sealed class Settings
     public List<string>? DrawPool { get; set; }                // ids of the maps to draw from; null for all that are in normal matches
     public WindowSpot? DuelSpot { get; set; }                  // of its window for streaming
 
+    public Boards Boards { get; set; } = new();                // the overlays for streams and matches
+
     // Timers
     public bool TimersOn { get; set; }                         // only then are their keys taken from other programs
     public bool TimersRight { get; set; }                      // on the right side of the game instead of the left one
     public int TimersSize { get; set; } = 4;                   // of each, in percent of the game's height
+    public string TimersLook { get; set; } = TimerLooks[0];
+    public static readonly string[] TimerLooks = ["Icons", "Bars", "Numbers", "List"];
     public bool TimersSound { get; set; }                      // a short tone when one has run out
-    public List<TimerSetup> Timers { get; set; } = [];         // always three, see Checked
+    public List<TimerSetup> Timers { get; set; } = [];         // at least three, see Checked
     private static readonly int[] UsualSeconds = [60, 30, 10];
 
     // A game that is not in English
@@ -167,6 +181,8 @@ public sealed class Settings
         if (!ChatArea.IsUsable) ChatArea = default;
         SeenVersion ??= "";
         Profiles = Profile.Checked(Profiles);
+        ServersAllowed = [.. ServerBlock.Known(ServersAllowed)];
+        GamePlace ??= "";
         PerksMissing = Names(PerksMissing);
         PerksWanted = Names(PerksWanted);
         Understood = [.. (Understood ?? []).Where(Languages.Contains).Distinct()];
@@ -175,6 +191,7 @@ public sealed class Settings
         ChatKeys = Shortcut.Parse(ChatKeys)?.ToString() ?? UsualChatKeys;
         SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;
         if (MapKeys == ChatKeys || MapKeys == SearchKeys || ChatKeys == SearchKeys) (MapKeys, ChatKeys, SearchKeys) = (UsualMapKeys, UsualChatKeys, UsualSearchKeys);
+        Boards = (Boards ?? new()).Checked();
         CheckNewerKeys();
         if (Seat is { IsSound: false }) Seat = null;
         Phrases = Phrases is null ? Core.Phrases.Usual() : Core.Phrases.Checked(Phrases);
@@ -196,6 +213,7 @@ public sealed class Settings
         var used = new HashSet<string>([MapKeys, ChatKeys, SearchKeys, ReplyKeys, DuelKeys, DuelSwitchKeys, DuelClearKeys, DuelUndoKeys, .. Timers.Select(t => t.Keys)]);
         BigMapKeys = Mine(BigMapKeys);
         foreach (var p in Phrases!) p.Keys = Mine(p.Keys);
+        Boards.Keys = Boards.Keys.Select(k => (k.Key, Keys: Mine(k.Value))).Where(k => k.Keys.Length > 0).ToDictionary(k => k.Key, k => k.Keys);
 
         string Mine(string keys) => Shortcut.Parse(keys)?.ToString() is { } good && used.Add(good) ? good : "";
     }
@@ -209,6 +227,9 @@ public sealed class Settings
         DuelPlayers = Math.Clamp(DuelPlayers, 2, Duel.MostPlayers);
         if (DuelPlace is not ("TopLeft" or "TopMiddle" or "TopRight")) DuelPlace = "TopMiddle";
         DuelSize = Math.Clamp(DuelSize, 5, 16);
+        if (!DuelLooks.Contains(DuelLook)) DuelLook = DuelLooks[0];
+        if (!BoardFrame.IsColour(DuelColour)) DuelColour = "";
+        if (!TimerLooks.Contains(TimersLook)) TimersLook = TimerLooks[0];
         // somebody may have picked one of these for the map long before there was a reply or a 1v1
         var used = new List<string> { MapKeys, ChatKeys, SearchKeys };
         ReplyKeys = Free(ReplyKeys, ["Ctrl+Alt+R", "Ctrl+Alt+G", "Ctrl+Alt+Y", "Ctrl+Alt+H"]);
@@ -218,13 +239,16 @@ public sealed class Settings
         DuelUndoKeys = Free(DuelUndoKeys);
         DuelFirstTo = Math.Clamp(DuelFirstTo, 0, Duel.MostWins);
         TimersSize = Math.Clamp(TimersSize, 3, 6);
-        Timers = [.. (Timers ?? []).OfType<TimerSetup>().Take(Core.Timers.Count)];
-        while (Timers.Count < Core.Timers.Count) Timers.Add(new TimerSetup { Seconds = UsualSeconds[Timers.Count] });
-        foreach (var t in Timers)
+        Timers = [.. (Timers ?? []).OfType<TimerSetup>().Take(Core.Timers.Most)];
+        while (Timers.Count < Core.Timers.Fewest) Timers.Add(new TimerSetup { Seconds = UsualSeconds[Timers.Count] });
+        foreach (var (i, t) in Timers.Index())
         {
             t.Name = Lobby.CleanName(t.Name);
             t.Seconds = Math.Clamp(t.Seconds, TimerSetup.Shortest, TimerSetup.Longest);
-            t.Keys = Free(t.Keys);
+            // those that were added have no key until the user picks one
+            if (i < Core.Timers.Fewest) t.Keys = Free(t.Keys);
+            else if (Shortcut.Parse(t.Keys)?.ToString() is { } good && !used.Contains(good)) used.Add(t.Keys = good);
+            else t.Keys = "";
         }
 
         string Free(string keys, string[]? others = null)

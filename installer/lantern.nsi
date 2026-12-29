@@ -1,5 +1,5 @@
-; Lantern setup. Installs for the current user only, never asks for administrator rights, adds no autostart and no
-; background service. Built with: makensis -DVERSION=0.9.0 installer/lantern.nsi   (after dotnet publish into publish/)
+; Lantern setup. Installs for the current user only, adds no autostart and no background service. It never asks for
+; administrator rights, except when Lantern is removed while it blocks regions: those lines are not the user's to delete. Built with: makensis -DVERSION=0.9.0 installer/lantern.nsi   (after dotnet publish into publish/)
 !ifndef VERSION
   !error "VERSION is missing"
 !endif
@@ -94,6 +94,38 @@ Function un.onInit
   !insertmacro NotRunning
 FunctionEnd
 
+; Without this the regions would stay blocked, with nothing left to allow them again
+Function un.AllowRegions
+  ClearErrors
+  FileOpen $0 "$WINDIR\System32\drivers\etc\hosts" r
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  StrCpy $2 0
+  ${Do}
+    ClearErrors
+    FileRead $0 $1
+    ${If} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $1 $1 13
+    ${If} $1 == "# >>> Lantern"
+      StrCpy $2 1
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  FileClose $0
+  ${If} $2 == 1
+  ${AndIf} ${FileExists} "${FOLDER}\Lantern.Servers.exe"
+    allow:
+    ClearErrors
+    ExecShellWait "open" "${FOLDER}\Lantern.Servers.exe" "off"
+    ${If} ${Errors}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Lantern still blocks regions of Dead by Daylight. Windows has to allow the change so that they are free again. With Cancel they stay blocked." /SD IDCANCEL IDRETRY allow
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 Section "Lantern"
   SectionIn RO
   RMDir /r "${FOLDER}"          ; files of an older version; settings and pictures are in another folder
@@ -116,6 +148,7 @@ SectionEnd
 
 Section "un.Lantern"
   SectionIn RO
+  Call un.AllowRegions
   RMDir /r "${FOLDER}"
   Delete "$SMPROGRAMS\Lantern.lnk"
   Delete "$DESKTOP\Lantern.lnk"

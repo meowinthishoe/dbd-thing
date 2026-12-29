@@ -5,9 +5,15 @@ Lantern's setup contains these, unchanged:
 - **.NET and WPF**: Copyright (c) .NET Foundation and Contributors. MIT License.
 - **SkiaSharp**: Copyright (c) 2015-2016 Xamarin, Inc., Copyright (c) 2017-2018 Microsoft Corporation. MIT License. It includes **Skia**, Copyright (c) 2011 Google Inc., BSD 3-Clause License.
 
+It also contains parts of these fonts, under other names (Lantern Orbit, Lantern Pop, Lantern Out, Lantern Tall, Lantern Block, Lantern Pixel): **Orbitron**, **Poppins**, **Outfit**, **Oswald**, **Squada One** and **Press Start 2P**. SIL Open Font License 1.1; the licence of each, with the names of its makers, is in the folder "font licences" beside the program.
+
+The table of where Amazon's relays stand is part of **DBD Server Blocker** (github.com/steaxss/dbd-blocker), Copyright (c) 2026 Merwann. MIT License.
+
 The setup itself is made with **NSIS**, Copyright (C) 1999-2023 Contributors, zlib/libpng license.
 
 The callout pictures are by Lethia and diesermerlin and are not part of Lantern. Lantern downloads them from hens333.com to your PC the first time it is opened.
+
+The pictures of killers, survivors and perks belong to Behaviour Interactive and the owners of the licensed characters, and are not part of Lantern either. Lantern downloads the ones an overlay shows from deadbydaylight.wiki.gg to your PC.
 
 Lantern is not connected to Behaviour Interactive. Dead by Daylight is their trademark.
 
