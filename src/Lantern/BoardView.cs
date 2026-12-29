@@ -317,6 +317,12 @@ internal sealed class BoardView : Border
         return Beside(Rows([.. all.Take(half)], gap), Apart(new StackPanel { Children = { Rows([.. all.Skip(half)], gap) } }, left: 16));
     }
 
+    /// <summary>How wide a theme with a fixed width has to be for the two sides, as far as that is sensible.</summary>
+    private static double Room(FrameworkElement? sides, double least, double edges) => sides is null ? least : Math.Clamp(Widest([sides]) + edges, least, 480);
+
+    /// <summary>What is still too wide gets smaller as a whole; nothing is cut off.</summary>
+    private static Viewbox Within(FrameworkElement e, double most) => new() { StretchDirection = StretchDirection.DownOnly, MaxWidth = most, HorizontalAlignment = HorizontalAlignment.Left, Child = e };
+
     private static double Widest(IEnumerable<FrameworkElement> all) => all.Select(e => { e.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); return e.DesiredSize.Width; }).DefaultIfEmpty().Max();
 
     // ---------------------------------------------------------------- numbers, theme by theme
@@ -543,14 +549,15 @@ internal sealed class BoardView : Border
 
     private FrameworkElement Monolith(BoardContent c)
     {
-        const double w = 340;
+        var sides = Versus(c);
+        var w = Room(sides, 340, 0);
         var all = new StackPanel { Width = w };
         var (first, rest) = (c.Cells.FirstOrDefault(), c.Cells.Skip(1).ToList());
         var title = c.Big.Length > 0 ? $"{c.Title}: {c.Big}" : c.Title;
         all.Children.Add(Text(title.ToUpperInvariant(), 17, _ink, track: 0.4, most: w));
         if (c.Sub.Length > 0) all.Children.Add(Apart(Text(c.Sub, 11, _quiet), top: 8));
         if (all.Children.Count > 0 && title.Length > 0) all.Children.Add(Apart(new Rectangle { Width = w, Height = 1, Fill = Across((Color.FromArgb(120, 255, 255, 255), 0), (Color.FromArgb(0, 255, 255, 255), 1)) }, top: 11, bottom: 9));
-        if (c.Left is not null) all.Children.Add(Apart(Versus(c)!, bottom: 10));
+        if (sides is not null) all.Children.Add(Apart(Within(sides, w), bottom: 10));
         if (first is not null)
         {
             var line = new DockPanel();
@@ -577,9 +584,10 @@ internal sealed class BoardView : Border
     private FrameworkElement Chisel(BoardContent c)
     {
         const double gap = 6, cut = 7;
+        var sides = Versus(c);
         var across = Math.Clamp(c.Cells.Count, 1, c.Cells.Count is 4 ? 4 : 3);
         var cells = c.Cells.Select(x => Below(Text(x.Label.ToUpperInvariant(), 9, _quiet, track: 0.5, most: 130), x.Label.Length > 0 ? new Border { Height = 9 } : null, Number(x.Value, 22, Mood(x.Mood, _ink), most: 170))).ToArray();
-        double one = Math.Max(c.Cells.Count == 1 ? 150 : 114, Widest(cells) + 26), w = Math.Max(across * one + (across - 1) * gap, 240);
+        double one = Math.Max(c.Cells.Count == 1 ? 150 : 114, Widest(cells) + 26), w = Math.Max(across * one + (across - 1) * gap, Room(sides, 240, 24));
         one = (w - (across - 1) * gap) / across;
         var all = new StackPanel { Width = w };
         var title = c.Big.Length > 0 ? $"{c.Title}: {c.Big}" : c.Title;
@@ -588,7 +596,7 @@ internal sealed class BoardView : Border
             var words = Below(Text(title.ToUpperInvariant(), 16.5, _ink, _theme.Big, 0.4, w - 24), c.Sub.Length > 0 ? Apart(Text(c.Sub, 11, _quiet, "Lantern Out Medium", most: w - 24), top: 7) : null);
             all.Children.Add(Piece(words, w, c.Sub.Length > 0 ? 44 : 27, null, both: true));
         }
-        if (Versus(c) is { } sides) { sides.Margin = new Thickness(); all.Children.Add(Apart(Piece(Centred(sides), w, 52, null), top: gap)); }
+        if (sides is not null) { sides.Margin = new Thickness(); all.Children.Add(Apart(Piece(Centred(Within(sides, w - 24)), w, 52, null), top: gap)); }
         foreach (var some in cells.Index().Chunk(across))
         {
             var row = Beside();
@@ -609,7 +617,9 @@ internal sealed class BoardView : Border
     /// <summary>Several dark cards below and beside each other, as on a page about a player.</summary>
     private FrameworkElement Cards(BoardContent c)
     {
-        const double w = 316, gap = 7;
+        const double gap = 7;
+        var sides = Versus(c);
+        var w = Room(sides, 316, 28);
         var ground = Colour("#F2262B30");
         var all = new StackPanel { Width = w };
         var badge = c.Cells.FirstOrDefault(x => x.Label == "Rank");
@@ -625,14 +635,15 @@ internal sealed class BoardView : Border
             line.Children.Add(Below(Text(name, 18, _ink, "Georgia", 0.4, 180, strong: true), c.Sub.Length > 0 ? Apart(Text(c.Sub, 10, _quiet, "Lantern Out Medium", most: 190), top: 9) : null));
             all.Children.Add(new Border { Background = new SolidColorBrush(ground), BorderBrush = Brush(0), BorderThickness = new Thickness(0, 0, 0, 1.4), CornerRadius = new CornerRadius(3, 3, 0, 0), Padding = new Thickness(13, 12, 13, 12), Child = line });
         }
-        if (Versus(c) is { } sides) { sides.Margin = new Thickness(); all.Children.Add(Card(Centred(sides), 13, 12)); }
+        if (sides is not null) { sides.Margin = new Thickness(); all.Children.Add(Card(Centred(Within(sides, w - 28)), 13, 12)); }
         foreach (var some in numbers.Chunk(4))
         {
             var row = new Grid();
+            var share = (w - (some.Length - 1) * gap) / some.Sum(x => x.Main ? 1.7 : 1);
             foreach (var (i, x) in some.Index())
             {
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(x.Main ? 1.7 : 1, GridUnitType.Star) });
-                var one = Below(Text(x.Label.ToUpperInvariant(), 8.5, _quiet, track: 0.7, most: x.Main ? 100 : some.Length > 3 ? 48 : 66), x.Label.Length > 0 ? new Border { Height = 10 } : null, Number(x.Value, x.Main ? 20 : 17, Mood(x.Mood, x.Main || i == some.Length - 1 ? Brush(0) : _ink), most: 130));
+                var one = Below(Text(x.Label.ToUpperInvariant(), 8.5, _quiet, track: 0.7, most: x.Main ? 1.7 * share - 34 : share - 18), x.Label.Length > 0 ? new Border { Height = 10 } : null, Number(x.Value, x.Main ? 20 : 17, Mood(x.Mood, x.Main || i == some.Length - 1 ? Brush(0) : _ink), most: 130));
                 if (!x.Main) foreach (FrameworkElement e in one.Children) e.HorizontalAlignment = HorizontalAlignment.Center;
                 var card = Card(one, x.Main ? 13 : 5, 16);
                 card.Margin = new Thickness(0, 0, i == some.Length - 1 ? 0 : gap, 0);
