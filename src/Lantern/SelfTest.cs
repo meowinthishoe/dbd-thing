@@ -49,6 +49,9 @@ internal static class SelfTest
             foreach (var m in MapCatalog.All)
                 if (m.Id is not ("the-game" or "coal-tower-ii") && !File.Exists(Path.Combine(classic, m.Id + ".png")))
                     File.Copy(Path.Combine(classic, "dead-sands.png"), Path.Combine(classic, m.Id + ".png"));
+            Directory.CreateDirectory(Path.Combine(data, "game pictures"));
+            foreach (var (i, name) in Roster.Killers.Concat(Roster.Survivors).Concat(PerkTimers.All.Select(p => p.Name)).Index())
+                if (GamePictures.Of(name) is { } picture) File.WriteAllBytes(Path.Combine(data, "game pictures", picture + ".png"), Somebody(i, GamePictures.IsPerk(name)));
             main = new MainWindow(data);
             main.Show();
             await Task.Delay(1500);
@@ -649,9 +652,6 @@ internal static class SelfTest
                 (d.EventTitle, d.EventAt) = ("Cup night", DateTime.Now.AddDays(2).AddHours(3));
                 (d.KillerCount.Best, d.KillerCount.Record) = (12, 40);
             });
-            // the pictures of whoever is shown first
-            _ = Faces.File(boards.Data.Killer) + Faces.File(boards.Data.Survivor) + Faces.File("The Oni");
-            await Task.Delay(4000);
             foreach (var (i, kind) in Boards.Kinds.Index())
             {
                 main.BoardList.SelectedIndex = i;
@@ -721,13 +721,12 @@ internal static class SelfTest
             }
             var cost = new List<string>();
             foreach (var theme in new[] { "Slate", "Classic", "Orbit", "Badges in turn", "Fire" }) cost.Add($"{theme} {await Busy(theme):F1}%");
-            var pictures = Directory.Exists(Path.Combine(data, "game pictures")) ? Directory.GetFiles(Path.Combine(data, "game pictures")).Length : 0;
 
             boards.Frame(BoardKind.KillerStreak).On = false;
             main.ShowPage(6);
             Need(!Application.Current.Windows.OfType<BoardWindow>().Any() && !Application.Current.Windows.OfType<CrossOverlay>().Any(), "one stays");
             main.ShowPage(0);
-            return $"all shown, counted, turned; {pictures} pictures came; one overlay costs of a processor core: {string.Join(", ", cost)}";
+            return $"all shown, counted, turned; one overlay costs of a processor core: {string.Join(", ", cost)}";
         });
 
         await Check("quick phrases and problem report", async () =>
@@ -1016,6 +1015,21 @@ internal static class SelfTest
         using var image = SKImage.FromBitmap(b);
         using var d = image.Encode(SKEncodedImageFormat.Png, 100);
         return d.ToArray();
+    }
+
+    /// <summary>A figure in place of a picture from the game, so that nothing has to be loaded.</summary>
+    private static byte[] Somebody(int number, bool perk)
+    {
+        using var b = new SKBitmap(256, 256);
+        using (var c = new SKCanvas(b))
+        using (var p = new SKPaint { IsAntialias = true, Color = perk ? SKColors.White : SKColor.FromHsl(number * 47 % 360, 45, 55) })
+        {
+            c.Clear(SKColors.Transparent);
+            c.DrawCircle(128, perk ? 128 : 84, 52, p);
+            if (!perk) c.DrawRoundRect(48, 146, 160, 140, 60, 60, p);
+        }
+        using var data = b.Encode(SKEncodedImageFormat.Png, 90);
+        return data.ToArray();
     }
 
     private static void Save(FrameworkElement e, string path)

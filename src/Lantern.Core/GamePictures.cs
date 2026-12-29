@@ -41,7 +41,7 @@ public sealed class GamePictures(HttpClient http, string folder)
     private static readonly TimeSpan Again = TimeSpan.FromMinutes(10);
 
     private readonly Dictionary<string, DateTime> _asked = [];
-    private readonly SemaphoreSlim _few = new(3);
+    private readonly SemaphoreSlim _few = new(1);             // one after the other: the site does not like haste
 
     /// <summary>One has arrived. Not on the thread of the window.</summary>
     public event Action? Came;
@@ -72,12 +72,25 @@ public sealed class GamePictures(HttpClient http, string folder)
         return null;
     }
 
+    private async Task<byte[]> Get(string file)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Get, $"https://{GuardedHandler.Wiki}/images/{file}.png");
+            ask.Headers.TryAddWithoutValidation("User-Agent", "Lantern");             // the site answers nobody without a name
+            using var answer = await http.SendAsync(ask).ConfigureAwait(false);
+            if (answer.StatusCode == System.Net.HttpStatusCode.TooManyRequests && attempt < 4) { await Task.Delay(TimeSpan.FromSeconds(4 * attempt)).ConfigureAwait(false); continue; }
+            answer.EnsureSuccessStatusCode();
+            return await answer.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        }
+    }
+
     private async Task Fetch(string file, string path)
     {
         await _few.WaitAsync().ConfigureAwait(false);
         try
         {
-            var data = await http.GetByteArrayAsync($"https://{GuardedHandler.Wiki}/images/{file}.png").ConfigureAwait(false);
+            var data = await Get(file).ConfigureAwait(false);
             if (data.Length > Largest || !data.AsSpan().StartsWith(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' })) return;
             Directory.CreateDirectory(folder);
             await File.WriteAllBytesAsync(path + ".new", data).ConfigureAwait(false);

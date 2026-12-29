@@ -181,6 +181,7 @@ public class BoardTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var url = request.RequestUri!.ToString();
+            if (request.Headers.UserAgent.ToString() != "Lantern") throw new HttpRequestException("the site refuses that");
             if (url.Contains("Nurse", StringComparison.Ordinal)) asked.Add(url);
             return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(url.Contains("Nurse", StringComparison.Ordinal) ? [0x89, 0x50, 0x4E, 0x47, 13, 10] : "<html>"u8.ToArray()) });
         }
