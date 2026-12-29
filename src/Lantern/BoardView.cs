@@ -103,7 +103,7 @@ internal sealed class BoardView : Border
         var t = new TextBlock
         {
             Text = text, FontSize = size, Foreground = colour, MaxWidth = most, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
-            FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal, Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Left, FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal, Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
         };
         Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular);
         return t;
@@ -152,7 +152,12 @@ internal sealed class BoardView : Border
     private StackPanel Cells(BoardContent c)
     {
         var row = Beside();
-        foreach (var cell in c.Cells) row.Children.Add(Apart(Cell(cell), right: cell == c.Cells[^1] ? 0 : 20));
+        foreach (var cell in c.Cells)
+        {
+            var one = Apart(Cell(cell), right: cell == c.Cells[^1] ? 0 : 20);
+            one.VerticalAlignment = VerticalAlignment.Bottom;   // big and small numbers have their words on one line
+            row.Children.Add(one);
+        }
         return row;
     }
 

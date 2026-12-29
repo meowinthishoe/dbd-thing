@@ -462,6 +462,7 @@
           <CheckBox x:Name="BoardsInGameBox" Content="Show them only while the game or Lantern is in front" Click="BoardsInGameClicked" Margin="0,0,0,12"/>
         </StackPanel>
         <ListBox x:Name="BoardList" DockPanel.Dock="Left" Width="184" Margin="0,0,18,12" Background="Transparent" BorderThickness="0" FontSize="14" SelectionChanged="BoardPicked" AutomationProperties.Name="Overlays">
+          <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}"><Setter Property="Padding" Value="8,5"/><Setter Property="MinHeight" Value="0"/></Style></ListBox.ItemContainerStyle>
           <ListBox.ItemTemplate><DataTemplate>
             <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,1,9,0" Fill="{Binding Dot}"/><TextBlock Text="{Binding Name}" Foreground="{StaticResource Ink}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
         </ListBox>
@@ -476,7 +477,7 @@
                   <Viewbox x:Name="BoardStage" StretchDirection="DownOnly" MaxHeight="330"/>
                 </Border>
                 <WrapPanel x:Name="BoardButtons" Margin="0,12,0,0"/>
-                <TextBlock x:Name="BoardNote" Style="{StaticResource Body}" Foreground="{StaticResource Amber}" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="BoardNote" Visibility="Collapsed" Margin="0,4,0,0" Style="{StaticResource Body}" Foreground="{StaticResource Amber}" AutomationProperties.LiveSetting="Polite"/>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource CardBox}"><StackPanel x:Name="BoardFields"/></Border>

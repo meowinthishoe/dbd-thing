@@ -62,6 +62,8 @@ public partial class MainWindow
         BoardsPage.IsVisibleChanged += (_, _) => { if (BoardsPage.IsVisible) FillBoards(); else Watch(); };
     }
 
+    private void NoteBoard(string text) => (BoardNote.Text, BoardNote.Visibility) = (text, text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
+
     private void SetBoardKey(string id, string keys)
     {
         var all = _engine.Settings.Boards.Keys;
@@ -74,7 +76,7 @@ public partial class MainWindow
     internal void DoBoard(string id)
     {
         var (b, kind) = (_engine.Settings.Boards, _boardKeys.First(k => k.Id == id).Kind);
-        BoardNote.Text = "";
+        NoteBoard("");
         if (id is Boards.SpinKillers or Boards.SpinSurvivors) { _ = SpinBoard(kind); return; }
         if (id == Boards.TakePicture) { KeepScoreboard(); return; }
         if (id.EndsWith(Boards.Show, StringComparison.Ordinal)) { TurnBoard(kind, !b.Frame(kind).On); return; }
@@ -103,7 +105,7 @@ public partial class MainWindow
         var b = _engine.Settings.Boards;
         // both show the names as they are now, and turn from there
         ShowBoards();
-        if (b.Spin(kind == BoardKind.KillerWheel, Random.Shared) is not { } spun) { BoardNote.Text = "Nobody is left on the wheel. Put some back below."; return; }
+        if (b.Spin(kind == BoardKind.KillerWheel, Random.Shared) is not { } spun) { NoteBoard("Nobody is left on the wheel. Put some back below."); return; }
         _wheelStops = DateTime.Now + BoardView.Turning;
         if (_picked == kind) _boardView.Spin(spun.From, spun.Name);
         _desk.Spin(kind, spun.From, spun.Name);
@@ -117,14 +119,14 @@ public partial class MainWindow
     /// <summary>What the screen shows of the game, as a file on this PC. Copycat runs need the scoreboard of the match before.</summary>
     private void KeepScoreboard()
     {
-        if (GameWindow.Find() is not { InFront: true } game || Shot.Take(game.Bounds) is not { } shot) { BoardNote.Text = "The game is not in front. Give this a key and press it on the scoreboard after a match."; return; }
+        if (GameWindow.Find() is not { InFront: true } game || Shot.Take(game.Bounds) is not { } shot) { NoteBoard("The game is not in front. Give this a key and press it on the scoreboard after a match."); return; }
         try
         {
             Directory.CreateDirectory(Scoreboards);
             File.WriteAllBytes(Path.Combine(Scoreboards, DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + ".png"), shot.ToPng());
             _engine.SayOverGame("Picture of the scoreboard kept");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { BoardNote.Text = "The picture could not be saved."; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { NoteBoard("The picture could not be saved."); }
     }
 
     // ---------------------------------------------------------------- the page
@@ -200,7 +202,7 @@ public partial class MainWindow
     {
         if (BoardList.SelectedItem is not BoardRow row || row.Kind == _picked && _boardView.Child is not null) return;
         _picked = row.Kind;
-        BoardNote.Text = "";
+        NoteBoard("");
         FillBoards();
         BoardScroll.ScrollToTop();
     }
@@ -243,6 +245,7 @@ public partial class MainWindow
     private T Labelled<T>(WrapPanel row, string label, T field) where T : FrameworkElement
     {
         AutomationProperties.SetName(field, label);
+        field.HorizontalAlignment = HorizontalAlignment.Left;
         row.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 16, 12), Children = { new TextBlock { Text = label, Style = (Style)FindResource("Label"), Margin = new Thickness(0, 0, 0, 6) }, field } });
         return field;
     }
@@ -475,8 +478,8 @@ public partial class MainWindow
         {
             var (n, r) = (i, i < d.Rounds.Count ? d.Rounds[i] : new BoardRound("", "", null));
             row = NewRow();
-            Choose(row, $"Killer of round {i + 1}", d.KillerNames.Prepend(NoName), Or(r.Killer), (x, v) => Round(x, n, q => q with { Killer = Bare(v) }), 160);
-            Choose(row, "Map", MapNames(r.Map), Or(r.Map), (x, v) => Round(x, n, q => q with { Map = Bare(v) }), 190);
+            Choose(row, $"Killer of round {i + 1}", d.KillerNames.Prepend(NoName), Or(r.Killer), (x, v) => Round(x, n, q => q with { Killer = Bare(v) }), 150);
+            Choose(row, "Map", MapNames(r.Map), Or(r.Map), (x, v) => Round(x, n, q => q with { Map = Bare(v) }), 170);
             Choose(row, "Winner", [NoName, left, right], r.Winner switch { 0 => left, 1 => right, _ => NoName }, (x, v) => Round(x, n, q => q with { Winner = v == left ? 0 : v == right ? 1 : null }), 130, counts: true);
         }
 
@@ -494,12 +497,13 @@ public partial class MainWindow
 
     private void CastFields(WrapPanel row, BoardData d)
     {
-        Words(row, "Title", d.CastTitle, (x, v) => x.CastTitle = v, 60);
-        Choose(row, "Killer", d.KillerNames.Prepend(NoName), Or(d.CastKiller), (x, v) => x.CastKiller = Bare(v), 160);
-        Choose(row, "Map", MapNames(d.CastMap), Or(d.CastMap), (x, v) => x.CastMap = Bare(v));
+        Words(row, "Title", d.CastTitle, (x, v) => x.CastTitle = v, 60, 140);
+        Choose(row, "Killer", d.KillerNames.Prepend(NoName), Or(d.CastKiller), (x, v) => x.CastKiller = Bare(v), 150);
+        Choose(row, "Map", MapNames(d.CastMap), Or(d.CastMap), (x, v) => x.CastMap = Bare(v), 160);
         row = NewRow();
         Choose(row, "Left team", Teams(d.CastA), Or(d.CastA), (x, v) => x.CastA = Bare(v));
         Number(row, "Score", d.CastScoreA, (x, n) => x.CastScoreA = n);
+        row = NewRow();
         Choose(row, "Right team", Teams(d.CastB), Or(d.CastB), (x, v) => x.CastB = Bare(v));
         Number(row, "Score", d.CastScoreB, (x, n) => x.CastScoreB = n);
         row = NewRow();
@@ -525,7 +529,7 @@ public partial class MainWindow
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Logo of " + team, Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
         if (dialog.ShowDialog(this) != true) return;
-        if (Pictures.Load(dialog.FileName, 64) is null) { BoardNote.Text = "That file is not a picture Windows can show."; return; }
+        if (Pictures.Load(dialog.FileName, 64) is null) { NoteBoard("That file is not a picture Windows can show."); return; }
         _engine.Settings.Boards.Edit(d => { var at = d.Teams.FindIndex(t => t.Name == team); if (at >= 0) d.Teams[at] = new(team, dialog.FileName); });
         BoardsChanged();
     }
