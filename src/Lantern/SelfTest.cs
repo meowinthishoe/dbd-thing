@@ -707,9 +707,10 @@ internal static class SelfTest
             Save(all, Path.Combine(folder, "themes.png"));
 
             foreach (var kind in Boards.Kinds) boards.Frame(kind).On = kind == BoardKind.KillerStreak;
-            async Task<double> Busy(string theme)
+            async Task<double> Busy(string? theme)
             {
-                boards.Frame(BoardKind.KillerStreak).Theme = theme;
+                boards.Frame(BoardKind.KillerStreak).On = theme is not null;
+                boards.Frame(BoardKind.KillerStreak).Theme = theme ?? "Classic";
                 main.FillBoards();
                 main.ShowPage(0);
                 await Task.Delay(500);
@@ -720,7 +721,7 @@ internal static class SelfTest
                 return (me.TotalProcessorTime - from).TotalMilliseconds / 30;
             }
             var cost = new List<string>();
-            foreach (var theme in new[] { "Slate", "Classic", "Orbit", "Badges in turn", "Fire" }) cost.Add($"{theme} {await Busy(theme):F1}%");
+            foreach (var theme in new[] { null, "Slate", "Classic", "Orbit", "Badges in turn", "Fire" }) cost.Add($"{theme ?? "none"} {await Busy(theme):F1}%");
 
             boards.Frame(BoardKind.KillerStreak).On = false;
             main.ShowPage(6);
