@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0 - 2026-12-29
+
+- New: an Overlays page for streams, streaks and matches. It has killer streak, survivor streak, all killers, copycat, streak as text, wins and losses, scoreboard, tournament, scrims, broadcast with teams and logos, ladder, event countdown, killer wheel, survivor wheel and crosshair. All are off until you switch them on. You count with a button or a key you pick; nothing is read from the game.
+- New: ten themes that fit every overlay, with your own colour, size and opacity. Drag an overlay to its place, then lock it so that clicks go through. OBS can capture each one by its name.
+- New: up to 12 timers instead of three, up to an hour each. Pick one from a list of perks and powers, or make your own.
+- New: in the second run of a 1v1 the clock turns orange when the time to beat is near, red in the last ten seconds, and green once it is beaten.
+
 ## 0.22.0 - 2026-12-29
 
 - New: a Servers page. Tick the regions you want to play in, press Apply, and the game cannot reach the others. It also measures the ping to each region. For this alone Windows asks for administrator rights, each time you press Apply or Allow all again. Removing Lantern allows all regions again.

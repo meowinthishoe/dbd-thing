@@ -82,7 +82,7 @@ internal static class Native
     public const int ExStyle = -20;
     public const int ExTransparent = 0x20, ExToolWindow = 0x80, ExNoActivate = 0x08000000;
     public const nint Topmost = -1;
-    public const uint NoActivate = 0x10, NoOrder = 0x4;
+    public const uint NoActivate = 0x10, NoOrder = 0x4, NoSize = 0x1;
     public const uint ModNoRepeat = 0x4000;
     public const int WmHotKey = 0x0312;
 }

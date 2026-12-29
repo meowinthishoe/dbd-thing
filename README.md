@@ -6,7 +6,8 @@ A small Windows helper for Dead by Daylight. It does six things:
 - **Lobby.** Up to 4 friends see the same map. One person creates the lobby and sends the invite code; whoever finds or clicks the map first sets it for everyone.
 - **Chat translation.** Watches a box you draw around the chat and shows new messages in your language. Uses a free Gemini key. No AI model runs on your PC.
 - **1v1 clocks.** Two clocks and a score at the top of the game, off until you switch them on. You start and stop them with a key; nothing is read from the game for it. In a lobby, both players can share them.
-- **Timers.** Three countdowns you start with a key, also off until you switch them on.
+- **Timers.** Up to 12 countdowns you start with a key, with a list of perks to pick from, also off until you switch them on.
+- **Overlays for streams and matches.** Streaks, scores, tournaments, a countdown, wheels, a crosshair: 15 of them in ten themes. All off until you switch them on.
 - **Servers.** Pick the regions you want to play in; the game cannot reach the others.
 
 You can also find a map by typing a few letters and pressing Enter, and drag the overlay anywhere, resize it, turn it or make it see-through.
@@ -44,7 +45,7 @@ Ctrl+Alt+R brings Lantern to the front with the cursor in the reply box on the *
 
 ## 1v1
 
-Both players run once as survivor, and the longer run wins the round. F1 starts the clock of the first player and stops it, then does the same for the second. The time of the second turns green once it is ahead. After that the score counts up by itself, and F1 begins the next round. F2 changes whose turn it is, also to do a run again. F4 takes back the last key: a clock stopped by mistake goes on as if it had never stood still. A wrong score is corrected on the **1v1** page.
+Both players run once as survivor, and the longer run wins the round. F1 starts the clock of the first player and stops it, then does the same for the second. The time of the second turns orange in the last half minute before the time to beat, red in the last ten seconds, and green once it is ahead. After that the score counts up by itself, and F1 begins the next round. F2 changes whose turn it is, also to do a run again. F4 takes back the last key: a clock stopped by mistake goes on as if it had never stood still. A wrong score is corrected on the **1v1** page.
 
 A match can go to a number of rounds, like first to 3. The page lists all rounds, and **Copy result** copies them. **Window for streaming** shows the clocks in an ordinary window that OBS can capture.
 
@@ -58,7 +59,21 @@ With three or four players the winner of a round stays, and the next in line tak
 
 ## Timers
 
-Three countdowns with a name, a time and a key of their own. The key starts a timer, and stops it when it runs. Lantern does not know what happens in the game: a timer only runs when you start it. If you like, a short sound plays when one runs out.
+Countdowns with a name, a time and a key of their own: three to start with, up to 12 if you add some. The list next to **Add this timer** has perks and powers with their seconds, as of December 2026; change them when the game does. At most six are on the screen at a time. The key starts a timer, and stops it when it runs. Lantern does not know what happens in the game: a timer only runs when you start it. If you like, a short sound plays when one runs out.
+
+## Overlays
+
+The **Overlays** page has 15 overlays for streams, streaks and matches:
+
+- **Streaks:** killer streak, survivor streak, all killers, copycat, and a streak as plain text.
+- **Matches:** wins and losses, scoreboard, tournament, scrims, broadcast with teams and logos, ladder.
+- **More:** event countdown, killer wheel, survivor wheel, crosshair.
+
+Pick one in the list, tick **On the screen**, and drag it to its place. **Lock it** makes clicks go through to the game. You count with the buttons on the page or with keys you pick; there are none until you do. **Undo** takes back the last step.
+
+Each overlay can have one of ten themes, a colour of your own, and any size. For OBS, add a **Window Capture** and pick the window called "Lantern" with the name of the overlay.
+
+Lantern cannot know what it does not read: world records, the rank on a ladder and the results of a match are typed or counted by you. The crosshair is only drawn on the screen, but nobody outside Behaviour can promise that one is allowed.
 
 ## Languages you understand
 
@@ -88,7 +103,7 @@ The Servers page is the one part that changes something outside Lantern: its own
 
 **What nobody can promise.** Behaviour doesn't publish a list of allowed tools, so no third-party program is 100% ban-proof, this one included. Two things lower the risk further:
 
-- **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation, the 1v1 clocks and the timers are off too, nothing is drawn over the game.
+- **Own window** on the Maps page puts the picture in a normal window, for example on a second screen. If chat translation, the 1v1 clocks, the timers and the overlays are off too, nothing is drawn over the game.
 - You can switch off automatic map reading and pick maps by hand. If chat translation is off too, the screen is never read.
 
 **What is sent.** The map name is read on your PC. For translation, a picture of the chat box you marked, including player names, goes to Google or Anthropic, only the new lines and only when one shows up in it, and only while the bar you type in ("Enter text...") is on the screen: Lantern recognises it by its shape, also just below the marked box, and cuts it off first. Nothing is sent during a match, in the main menu or on other screens. A reply goes there as text, only when you press Enter or **Translate**. The Home page counts the requests of today and shows the last picture (kept in memory only), and the Safety page lists every connection. When the Gemini model you picked is busy, the same picture goes to a second Gemini model with the same key; if you pay for your key, that one can cost more. On Gemini's free plan Google may use what you send to improve its products.

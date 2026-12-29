@@ -70,7 +70,7 @@ public sealed record PlayerRow(string Id, string Name, string Role, Visibility C
 
 public partial class MainWindow : Window
 {
-    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3, DuelKey = 4, DuelSwitchKey = 5, DuelClearKey = 6, ReplyKeyId = 7, DuelUndoKey = 8, BigMapKey = 9, TimerKey = 20, PhraseKey = 40;
+    private const int MapKey = 1, ChatKey = 2, SearchKeyId = 3, DuelKey = 4, DuelSwitchKey = 5, DuelClearKey = 6, ReplyKeyId = 7, DuelUndoKey = 8, BigMapKey = 9, TimerKey = 20, PhraseKey = 40, BoardKey = 200;
     private readonly PlacePad _pad = new();
     private readonly DuelBoard _board = new();
     private readonly Engine _engine;
@@ -110,9 +110,10 @@ public partial class MainWindow : Window
     public MainWindow(string home)
     {
         InitializeComponent();
-        MakeTimerRows();
         Icon = Look.Icon;
         _engine = new Engine(Dispatcher, home);
+        _desk = new BoardDesk(_engine);
+        MakeBoards();
         _left = _engine.Settings.MainSpot;
         if (Spots.CanReturn(_left)) WindowStartupLocation = WindowStartupLocation.Manual;      // else it is put in the middle after all
         _tray = new Tray(Opened, _engine.ToggleMap, Quit);
@@ -164,6 +165,7 @@ public partial class MainWindow : Window
         _engine.TimersShown += ShowTimers;
         _engine.GameSeen += _ => { if (SetupCard.IsVisible) ShowSetup(); };
         _engine.GameSeen += LendKeys;
+        _engine.GameSeen += _ => _desk.Refresh();
         _engine.Log.Added += e => Dispatcher.BeginInvoke(() =>
         {
             NoNet.Visibility = Visibility.Collapsed;
@@ -218,7 +220,8 @@ public partial class MainWindow : Window
                 new(DuelUndoKey, DuelUndoKeysButton, s.DuelUndoKeys, k => s.DuelUndoKeys = k, s.DuelOn, "1v1"),
                 new(BigMapKey, BigMapKeysButton, s.BigMapKeys, k => s.BigMapKeys = k, Good: "Ctrl+Alt+B"),
                 .. _phraseKeys.Select((p, i) => new KeyFor(PhraseKey + i, p.Button, p.Phrase.Keys, k => p.Phrase.Keys = k, Page: "Home", Good: "Ctrl+Alt+1")),
-                .. s.Timers.Select((t, i) => new KeyFor(TimerKey + i, _timerRows[i].Keys, t.Keys, k => t.Keys = k, s.TimersOn, "Timers")),
+                .. s.Timers.Zip(_timerRows, (t, row) => (t, row)).Select((x, i) => new KeyFor(TimerKey + i, x.row.Keys, x.t.Keys, k => x.t.Keys = k, s.TimersOn, "Timers", i < Timers.Fewest ? null : "Ctrl+Alt+1")),
+                .. _boardKeys.Select((k, i) => new KeyFor(BoardKey + i, k.Button, s.Boards.Keys.GetValueOrDefault(k.Id, ""), keys => SetBoardKey(k.Id, keys), k.Id.EndsWith(Boards.Show, StringComparison.Ordinal) || s.Boards.Frame(k.Kind).On, "Overlays", "Ctrl+Alt+1")),
             ];
         }
     }
@@ -250,6 +253,7 @@ public partial class MainWindow : Window
         PhraseKeysState.Text = where.Contains("Home") ? KeysNote.Text : "A phrase has no key until you pick one. Good ones: Ctrl+Alt+1, Ctrl+Alt+2 and so on. In the game the key copies the phrase in the language picked above, then you press Ctrl+V in the chat.";
         DuelKeysState.Text = where.Contains("1v1") ? KeysNote.Text : "They work while the clocks are switched on. Click one to change it.";
         TimerKeysState.Text = where.Contains("Timers") ? KeysNote.Text : "The keys work while the timers are switched on. Click one to change it.";
+        BoardKeysState.Text = where.Contains("Overlays") ? KeysNote.Text : BoardKeysHint;
         _taken = taken;
         if (_lent) foreach (var k in KeysToLend) Native.UnregisterHotKey(h, k.Id);
         return taken;
@@ -286,6 +290,7 @@ public partial class MainWindow : Window
         if (h == 0) return;
         foreach (var k in Shortcuts) Native.UnregisterHotKey(h, k.Id);
         for (var i = 0; i < Phrases.Most; i++) Native.UnregisterHotKey(h, PhraseKey + i);      // also of one that was removed
+        for (var i = 0; i < Timers.Most; i++) Native.UnregisterHotKey(h, TimerKey + i);
     }
 
     private void KeysClicked(object sender, RoutedEventArgs e)
@@ -301,7 +306,7 @@ public partial class MainWindow : Window
         DropKeys();                                             // or the old ones would do their work instead of arriving here
     }
 
-    private void SayKeys(string text) => KeysState.Text = DuelKeysState.Text = TimerKeysState.Text = PhraseKeysState.Text = text;
+    private void SayKeys(string text) => KeysState.Text = DuelKeysState.Text = TimerKeysState.Text = PhraseKeysState.Text = BoardKeysState.Text = text;
 
     private void KeysLeft(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) { if (_newKeys == sender) { _newKeys = null; UseKeys(); } }
 
@@ -348,7 +353,7 @@ public partial class MainWindow : Window
         }
         ListPhrases();
         _engine.Save();
-        return mine.Used ? $"{keys} works from now on." : $"{keys} works once the {(mine.Page == "1v1" ? "clocks" : "timers")} are switched on.";
+        return mine.Used ? $"{keys} works from now on." : $"{keys} works once the {mine.Page switch { "1v1" => "clocks are", "Timers" => "timers are", _ => "overlay is" }} switched on.";
     }
 
     private nint Hook(nint window, int message, nint w, nint l, ref bool handled)
@@ -357,7 +362,7 @@ public partial class MainWindow : Window
         _engine.Note("shortcut: " + (int)w switch
         {
             MapKey => "map", ChatKey => "chat translation", SearchKeyId => "search", ReplyKeyId => "reply", DuelKey => "1v1 clock", DuelSwitchKey => "1v1 other player",
-            DuelClearKey => "1v1 clear", DuelUndoKey => "1v1 undo", BigMapKey => "large map", >= PhraseKey and < PhraseKey + Phrases.Most => "a quick phrase", _ => "a timer",
+            DuelClearKey => "1v1 clear", DuelUndoKey => "1v1 undo", BigMapKey => "large map", >= PhraseKey and < PhraseKey + Phrases.Most => "a quick phrase", >= BoardKey => "an overlay", _ => "a timer",
         });
         if (w == MapKey) _engine.ToggleMap();
         if (w == ChatKey) SwitchChat(!_engine.Settings.ChatOn);
@@ -369,7 +374,8 @@ public partial class MainWindow : Window
         if (w == DuelUndoKey) _engine.ChangeDuel(d => d.Undo());
         if (w == BigMapKey) _engine.ToggleBigMap();
         if (w >= PhraseKey && w < PhraseKey + _phraseKeys.Count) _ = CopyPhrase(_phraseKeys[(int)w - PhraseKey].Phrase);
-        if (w >= TimerKey && w < TimerKey + Timers.Count) _engine.ToggleTimer((int)w - TimerKey);
+        if (w >= TimerKey && w < TimerKey + Timers.Most) _engine.ToggleTimer((int)w - TimerKey);
+        if (w >= BoardKey && w < BoardKey + _boardKeys.Length) DoBoard(_boardKeys[(int)w - BoardKey].Id);
         handled = true;
         return 0;
     }
@@ -425,6 +431,7 @@ public partial class MainWindow : Window
         _away.Stop();
         DropKeys();
         _download?.Cancel();
+        _desk.Dispose();
         _engine.Dispose();
         base.OnClosed(e);
     }
@@ -436,7 +443,7 @@ public partial class MainWindow : Window
     internal void ShowPage(int page)
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
-        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, TimersPage, PerksPage, ServersPage, SettingsPage, SafetyPage, UpdatesPage];
+        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, TimersPage, BoardsPage, PerksPage, ServersPage, SettingsPage, SafetyPage, UpdatesPage];
         if (page >= 0 && page < pages.Length) _engine.Note("page " + pages[page].GetValue(NameProperty));
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -807,6 +814,7 @@ public partial class MainWindow : Window
         ShowProfiles();
         ShowNews();
         FillServers();
+        FillBoards();
     }
 
     private string PlaceTag()
@@ -1188,7 +1196,7 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         if (s.SeenVersion != Current.ToString())
         {
-            if (_engine.HadSettings) ShowPage(10);               // updated: here is what changed
+            if (_engine.HadSettings) ShowPage(11);               // updated: here is what changed
             else OpenSetup(true);                               // new here: what is still missing
             s.SeenVersion = Current.ToString();
             _engine.Save();
@@ -1258,7 +1266,7 @@ public partial class MainWindow : Window
         finally { CheckButton.IsEnabled = true; }
     }
 
-    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(10);
+    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(11);
 
     private async void UpdateClicked(object sender, RoutedEventArgs e)
     {
@@ -1650,32 +1658,43 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- timers page
 
     private sealed record TimerRow(TextBox Name, TextBox Seconds, Button Keys, Button Start);
-    private readonly TimerRow[] _timerRows = new TimerRow[Timers.Count];
+    private readonly List<TimerRow> _timerRows = [];
 
     private void MakeTimerRows()
     {
-        foreach (var _ in Enumerable.Range(0, 4)) TimerRows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        TimerRows.Children.Clear();
+        TimerRows.RowDefinitions.Clear();
+        _timerRows.Clear();
+        if (TimerRows.ColumnDefinitions.Count == 0) foreach (var _ in Enumerable.Range(0, 5)) TimerRows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         string[] titles = ["Name", "Seconds", "Key"];
         TimerRows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (var c = 0; c < titles.Length; c++) Put(new TextBlock { Text = titles[c], Style = (Style)FindResource("Label") }, 0, c, 6);
-        for (var i = 0; i < Timers.Count; i++)
+        foreach (var (i, t) in _engine.Settings.Timers.Index())
         {
             var timer = i;
             TimerRows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var row = _timerRows[i] = new(new TextBox { Width = 200, MaxLength = 20 }, new TextBox { Width = 80, MaxLength = 3 }, new Button { MinWidth = 150 }, new Button { MinWidth = 90 });
+            var row = new TimerRow(new TextBox { Width = 200, MaxLength = 20, Text = t.Name }, new TextBox { Width = 80, MaxLength = 4, Text = t.Seconds.ToString() }, new Button { MinWidth = 150, Content = t.Keys.Length > 0 ? t.Keys : "No key" }, new Button { MinWidth = 90 });
+            _timerRows.Add(row);
             row.Name.TextChanged += TimerTyped;
             row.Seconds.TextChanged += TimerTyped;
             row.Keys.Click += KeysClicked;
             row.Keys.LostKeyboardFocus += KeysLeft;
             row.Start.Click += (_, _) => _engine.ToggleTimer(timer);
-            Control[] all = [row.Name, row.Seconds, row.Keys, row.Start];
-            string[] what = ["Name", "Seconds", "Shortcut", "Start or stop"];
-            for (var c = 0; c < all.Length; c++)
+            List<Control> all = [row.Name, row.Seconds, row.Keys, row.Start];
+            string[] what = ["Name", "Seconds", "Shortcut", "Start or stop", "Remove"];
+            if (i >= Timers.Fewest)
+            {
+                var gone = new Button { Content = "×", Padding = new Thickness(8, 5, 8, 5), ToolTip = "Remove this timer" };
+                gone.Click += (_, _) => DropTimer(timer);
+                all.Add(gone);
+            }
+            for (var c = 0; c < all.Count; c++)
             {
                 System.Windows.Automation.AutomationProperties.SetName(all[c], $"{what[c]} of timer {i + 1}");
                 Put(all[c], i + 1, c, 8);
             }
         }
+        TimerAddButton.IsEnabled = _timerRows.Count < Timers.Most;
 
         void Put(FrameworkElement e, int row, int column, double below)
         {
@@ -1691,17 +1710,43 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         TimersOnBox.IsChecked = s.TimersOn;
         TimersSoundBox.IsChecked = s.TimersSound;
-        for (var i = 0; i < Timers.Count; i++) (_timerRows[i].Name.Text, _timerRows[i].Seconds.Text) = (s.Timers[i].Name, s.Timers[i].Seconds.ToString());
+        MakeTimerRows();
+        if (TimerAddBox.Items.Count == 0)
+        {
+            TimerAddBox.ItemsSource = PerkTimers.All.Select(p => $"{p.Name}, {p.Seconds} s").Prepend("My own").ToList();
+            TimerAddBox.SelectedIndex = 0;
+        }
         Pick(TimersPlaceBox, s.TimersRight ? "right" : "left");
         TimersSizeSlider.Value = s.TimersSize;
         _engine.RefreshTimers(preview: false);
         ShowTimers();
     }
 
+    private void TimerAddPicked(object sender, SelectionChangedEventArgs e) =>
+        TimerAddNote.Text = TimerAddBox.SelectedIndex > 0 ? $"Start it {PerkTimers.All[TimerAddBox.SelectedIndex - 1].When}." : "";
+
+    internal void AddTimerClicked(object sender, RoutedEventArgs e)
+    {
+        var all = _engine.Settings.Timers;
+        if (all.Count >= Timers.Most) return;
+        all.Add(TimerAddBox.SelectedIndex > 0 && PerkTimers.All[TimerAddBox.SelectedIndex - 1] is var p ? new TimerSetup { Name = p.Name, Seconds = p.Seconds } : new TimerSetup());
+        TimersChanged();
+    }
+
+    private void DropTimer(int timer) { _engine.RemoveTimer(timer); TimersChanged(); }
+
+    private void TimersChanged()
+    {
+        MakeTimerRows();
+        UseKeys();
+        _engine.RefreshTimers(preview: true);
+        _engine.Save();
+    }
+
     private void ShowTimers()
     {
         var s = _engine.Settings;
-        for (var i = 0; i < Timers.Count; i++)
+        for (var i = 0; i < _timerRows.Count; i++)
         {
             _timerRows[i].Start.IsEnabled = s.TimersOn;
             _timerRows[i].Start.Content = _engine.TimerLeft(i) is { } left && left > TimeSpan.Zero ? $"Stop  {Timers.Text(left)}" : "Start";
@@ -1729,7 +1774,7 @@ public partial class MainWindow : Window
     private void TimerTyped(object sender, TextChangedEventArgs e)
     {
         if (_loading) return;
-        for (var i = 0; i < Timers.Count; i++)
+        for (var i = 0; i < _timerRows.Count; i++)
         {
             var t = _engine.Settings.Timers[i];
             t.Name = Lobby.CleanName(_timerRows[i].Name.Text);
@@ -2114,7 +2159,7 @@ public partial class MainWindow : Window
 
     private void FolderClicked(object sender, RoutedEventArgs e)
     {
-        var folder = (string)((Button)sender).Tag == "pictures" ? _engine.Places.PicturesFolder : _engine.Places.SettingsFolder;
+        var folder = (string)((Button)sender).Tag switch { "pictures" => _engine.Places.PicturesFolder, "scoreboards" => Scoreboards, _ => _engine.Places.SettingsFolder };
         try { Directory.CreateDirectory(folder); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { ShowFolders("That folder cannot be opened."); return; }
         Open(folder);

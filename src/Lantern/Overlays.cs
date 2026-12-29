@@ -196,7 +196,7 @@ internal sealed class DuelBoard : Viewbox
             _names[p].Foreground = duel.Winner == p ? Look.Good : !duel.Finished && duel.Turn == p ? Look.Amber : Brushes.LightGray;       // whose run it is
             var counting = duel.Count > 0 && duel.Turn == p;
             _times[p].Text = counting ? duel.Count.ToString() : Duel.Text(duel.Time(p));
-            _times[p].Foreground = counting ? Look.Amber : duel.Ahead(p) ? Look.Good : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
+            _times[p].Foreground = counting ? Look.Amber : duel.Ahead(p) ? Look.Good : duel.Missing(p) is { } missing && missing <= Duel.Near ? missing <= Duel.VeryNear ? Look.Bad : Look.Amber : duel.Done(p) || duel.Running && duel.Turn == p ? Brushes.White : Look.Quiet;
         }
         _score.Text = $"{duel.Score(0)} : {duel.Score(1)}";
     }
@@ -248,16 +248,16 @@ internal sealed class DuelWindow : Window
 internal sealed class TimersOverlay : OverlayWindow
 {
     private const double Wide = 190, Tall = 40;
-    public const double Aspect = Wide / (Timers.Count * Tall);
+    public static double Aspect(int rows) => Wide / (rows * Tall);
 
-    private readonly Border[] _rows = new Border[Timers.Count];
-    private readonly TextBlock[] _names = new TextBlock[Timers.Count], _left = new TextBlock[Timers.Count];
+    private readonly Border[] _rows = new Border[Timers.Rows];
+    private readonly TextBlock[] _names = new TextBlock[Timers.Rows], _left = new TextBlock[Timers.Rows];
 
     public TimersOverlay()
     {
         Title = "Lantern timers";
         var all = new StackPanel { Width = Wide };
-        for (var i = 0; i < Timers.Count; i++)
+        for (var i = 0; i < Timers.Rows; i++)
         {
             _names[i] = new TextBlock { FontSize = 15, Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             _left[i] = new TextBlock { FontSize = 23, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
@@ -275,14 +275,16 @@ internal sealed class TimersOverlay : OverlayWindow
     public void Show(Timers timers, IReadOnlyList<TimerSetup> setup, bool right, bool all)
     {
         ((Viewbox)Content).HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        for (var i = 0; i < Timers.Count; i++)
+        var rows = timers.InRows(setup.Count);
+        for (var row = 0; row < Timers.Rows; row++)
         {
-            var left = timers.Left(i) ?? (all ? TimeSpan.FromSeconds(setup[i].Seconds) : null);
-            _rows[i].Visibility = left is null ? Visibility.Hidden : Visibility.Visible;
+            var timer = row >= rows.Count ? null : rows[row] ?? (all && !rows.Contains(row) ? row : null);
+            var left = timer is not { } i ? null : timers.Left(i) ?? (all ? TimeSpan.FromSeconds(setup[i].Seconds) : null);
+            _rows[row].Visibility = row >= rows.Count ? Visibility.Collapsed : left is null ? Visibility.Hidden : Visibility.Visible;
             if (left is not { } t) continue;
-            _names[i].Text = TimerName(setup[i], i);
-            _left[i].Text = Timers.Text(t);
-            _left[i].Foreground = t == TimeSpan.Zero ? Look.Good : t.TotalSeconds <= 5 ? Look.Amber : Brushes.White;
+            _names[row].Text = TimerName(setup[timer!.Value], timer.Value);
+            _left[row].Text = Timers.Text(t);
+            _left[row].Foreground = t == TimeSpan.Zero ? Look.Good : t.TotalSeconds <= 5 ? Look.Amber : Brushes.White;
         }
     }
 

@@ -76,12 +76,14 @@ public sealed class Settings
     public List<string>? DrawPool { get; set; }                // ids of the maps to draw from; null for all that are in normal matches
     public WindowSpot? DuelSpot { get; set; }                  // of its window for streaming
 
+    public Boards Boards { get; set; } = new();                // the overlays for streams and matches
+
     // Timers
     public bool TimersOn { get; set; }                         // only then are their keys taken from other programs
     public bool TimersRight { get; set; }                      // on the right side of the game instead of the left one
     public int TimersSize { get; set; } = 4;                   // of each, in percent of the game's height
     public bool TimersSound { get; set; }                      // a short tone when one has run out
-    public List<TimerSetup> Timers { get; set; } = [];         // always three, see Checked
+    public List<TimerSetup> Timers { get; set; } = [];         // at least three, see Checked
     private static readonly int[] UsualSeconds = [60, 30, 10];
 
     // A game that is not in English
@@ -182,6 +184,7 @@ public sealed class Settings
         ChatKeys = Shortcut.Parse(ChatKeys)?.ToString() ?? UsualChatKeys;
         SearchKeys = Shortcut.Parse(SearchKeys)?.ToString() ?? UsualSearchKeys;
         if (MapKeys == ChatKeys || MapKeys == SearchKeys || ChatKeys == SearchKeys) (MapKeys, ChatKeys, SearchKeys) = (UsualMapKeys, UsualChatKeys, UsualSearchKeys);
+        Boards = (Boards ?? new()).Checked();
         CheckNewerKeys();
         if (Seat is { IsSound: false }) Seat = null;
         Phrases = Phrases is null ? Core.Phrases.Usual() : Core.Phrases.Checked(Phrases);
@@ -203,6 +206,7 @@ public sealed class Settings
         var used = new HashSet<string>([MapKeys, ChatKeys, SearchKeys, ReplyKeys, DuelKeys, DuelSwitchKeys, DuelClearKeys, DuelUndoKeys, .. Timers.Select(t => t.Keys)]);
         BigMapKeys = Mine(BigMapKeys);
         foreach (var p in Phrases!) p.Keys = Mine(p.Keys);
+        Boards.Keys = Boards.Keys.Select(k => (k.Key, Keys: Mine(k.Value))).Where(k => k.Keys.Length > 0).ToDictionary(k => k.Key, k => k.Keys);
 
         string Mine(string keys) => Shortcut.Parse(keys)?.ToString() is { } good && used.Add(good) ? good : "";
     }
@@ -225,13 +229,16 @@ public sealed class Settings
         DuelUndoKeys = Free(DuelUndoKeys);
         DuelFirstTo = Math.Clamp(DuelFirstTo, 0, Duel.MostWins);
         TimersSize = Math.Clamp(TimersSize, 3, 6);
-        Timers = [.. (Timers ?? []).OfType<TimerSetup>().Take(Core.Timers.Count)];
-        while (Timers.Count < Core.Timers.Count) Timers.Add(new TimerSetup { Seconds = UsualSeconds[Timers.Count] });
-        foreach (var t in Timers)
+        Timers = [.. (Timers ?? []).OfType<TimerSetup>().Take(Core.Timers.Most)];
+        while (Timers.Count < Core.Timers.Fewest) Timers.Add(new TimerSetup { Seconds = UsualSeconds[Timers.Count] });
+        foreach (var (i, t) in Timers.Index())
         {
             t.Name = Lobby.CleanName(t.Name);
             t.Seconds = Math.Clamp(t.Seconds, TimerSetup.Shortest, TimerSetup.Longest);
-            t.Keys = Free(t.Keys);
+            // those that were added have no key until the user picks one
+            if (i < Core.Timers.Fewest) t.Keys = Free(t.Keys);
+            else if (Shortcut.Parse(t.Keys)?.ToString() is { } good && !used.Contains(good)) used.Add(t.Keys = good);
+            else t.Keys = "";
         }
 
         string Free(string keys, string[]? others = null)

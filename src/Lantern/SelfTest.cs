@@ -85,7 +85,7 @@ internal static class SelfTest
             var sent = Shot.Take(new PixelRect(0, 0, 520, 200)) ?? throw new InvalidOperationException("no picture of the screen");
             main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0, 0));
             Need(main.PictureCard.IsVisible && main.PictureView.Source is not null, "last picture sent");
-            string[] names = ["home", "maps", "lobby", "chat", "1v1", "timers", "perks", "servers", "settings", "safety", "updates"];
+            string[] names = ["home", "maps", "lobby", "chat", "1v1", "timers", "overlays", "perks", "servers", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
@@ -181,7 +181,7 @@ internal static class SelfTest
                 (name.Text, realm.Text, banner.Visibility) = ("KOHLETURM", "DAS ANWESEN", Visibility.Visible);
                 await Until(() => engine.RecentLines.Any(l => NameText.Key(l) == "KOHLETURM"), 15, "not read: " + string.Join(" | ", engine.RecentLines));
                 Need(engine.CurrentMap is null, "known without being taught");
-                main.ShowPage(8);
+                main.ShowPage(9);
                 Need(main.ReadList.Items.Cast<string>().Any(l => NameText.Key(l) == "KOHLETURM"), "not offered");
                 main.Teach("Kohleturm", "coal-tower");
                 main.Teach("Bereit", TaughtWord.Button);
@@ -543,7 +543,7 @@ internal static class SelfTest
             Build? theirs = null;
             friend.BuildRolled += (_, b) => theirs = b;
             engine.Perks = new PerkBook { Loaded = DateTime.UtcNow, Perks = [.. Enumerable.Range(1, 300).Select(i => new Perk($"Perk {i}", i % 2 == 0)), new Perk("Boil Over", false)] };
-            main.ShowPage(6);
+            main.ShowPage(7);
             main.Roll();
             await Until(() => theirs?.Perks.Length == 4, 10, "the roll did not arrive");
             Need(main.RollText.Text == string.Join("\n", theirs!.Perks), "shows another roll: " + main.RollText.Text);
@@ -583,9 +583,117 @@ internal static class SelfTest
             File.WriteAllBytes(Path.Combine(folder, "timers-overlay.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
             engine.ToggleTimer(0);
             await Until(() => Shown() is null, 8, "stays although none runs");
+            main.TimerAddBox.SelectedIndex = 3;
+            main.ShowPage(5);
+            for (var i = 0; i < Timers.Most; i++) main.AddTimerClicked(main, new RoutedEventArgs());
+            Need(engine.Settings.Timers.Count == Timers.Most && engine.Settings.Timers[^1] is { Name: "Decisive Strike", Seconds: 60, Keys: "" } && !main.TimerAddButton.IsEnabled, "not added");
+            engine.ToggleTimer(11);
+            engine.ToggleTimer(4);
+            await Task.Delay(400);
+            File.WriteAllBytes(Path.Combine(folder, "timers-many.png"), Shot.Take(GameWindow.From(GameWindow.Stand)!.Bounds)!.ToPng());
+            Save((FrameworkElement)main.TimersPage.Content, Path.Combine(folder, "timers-added.png"));
+            while (engine.Settings.Timers.Count > Timers.Fewest)
+                main.TimerRows.Children.OfType<Button>().Last(b => b.Content is "×").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Need(engine.TimerLeft(4) is null && engine.TimerLeft(11) is null, "a removed timer runs on");
+            main.ShowPage(0);
             main.TimersOnBox.IsChecked = false;
             main.TimersClicked(main, new RoutedEventArgs());
             return "shown while they run";
+        });
+
+        await Check("overlays", async () =>
+        {
+            var boards = main.Engine.Settings.Boards;
+            BoardWindow[] Windows() => [.. Application.Current.Windows.OfType<BoardWindow>().Where(w => w.IsVisible)];
+            Need(Windows().Length == 0, "one is there although all are off");
+            var front = Native.GetForegroundWindow();
+            main.ShowPage(6);
+            main.DoBoard("killer.win");
+            main.DoBoard("winloss.win");
+            boards.Edit(d =>
+            {
+                (d.CupA, d.CupB, d.NameA, d.NameB, d.ScoreA) = ("Night Shift", "Pallet Club", "Ana", "Ben", 2);
+                d.Rounds = [new("The Nurse", "Coal Tower", 0), new("The Hillbilly", "Dead Dawg Saloon", null)];
+                d.Teams = [new("Night Shift", Path.Combine(data, "callouts", "classic", "dead-sands.png")), new("Pallet Club", "")];
+                (d.CastA, d.CastB, d.CastKiller, d.CastMap, d.CastHooks, d.CastGens) = ("Night Shift", "Pallet Club", "The Oni", "Ormond", 5, 2);
+                (d.LadderName, d.LadderRank, d.LadderRating, d.LadderWins, d.LadderLosses, d.LadderOther) = ("Ana", "Iridescent", 1840, 31, 12, "Ben");
+                (d.EventTitle, d.EventAt) = ("Cup night", DateTime.Now.AddDays(2).AddHours(3));
+                (d.KillerCount.Best, d.KillerCount.Record) = (12, 40);
+            });
+            foreach (var (i, kind) in Boards.Kinds.Index())
+            {
+                main.BoardList.SelectedIndex = i;
+                main.BoardOnBox.IsChecked = true;
+                main.BoardOnClicked(main, new RoutedEventArgs());
+                await Task.Delay(120);
+                Need(main.BoardFields.Children.Count > 0 && main.BoardStage.Child is not null, "nothing to set for " + kind);
+                Save(main.BoardParts, Path.Combine(folder, $"overlay-{kind}.png"));
+            }
+            Need(Windows().Length == Boards.Kinds.Length - 1, "not all are shown: " + Windows().Length);
+            Need(Application.Current.Windows.OfType<CrossOverlay>().Any(w => w.IsVisible), "no crosshair");
+            Need(Native.GetForegroundWindow() == front, "one took the focus");
+            foreach (var w in Windows())
+            {
+                var style = Native.GetWindowLongPtrW(new WindowInteropHelper(w).Handle, Native.ExStyle);
+                Need((style & Native.ExToolWindow) == 0 && (style & Native.ExNoActivate) != 0 && (style & Native.ExTransparent) == 0, w.Title + ": style " + style);
+                Need(w.ActualWidth > 40 && w.ActualHeight > 20, $"{w.Title}: {w.ActualWidth} x {w.ActualHeight}");
+            }
+            File.WriteAllBytes(Path.Combine(folder, "overlays-screen.png"), Shot.Take(new PixelRect(0, 0, (int)SystemParameters.PrimaryScreenWidth, (int)SystemParameters.PrimaryScreenHeight))!.ToPng());
+
+            main.DoBoard("killer.win");
+            Need(boards.Data.KillerCount.Now == 2, "not counted: " + boards.Data.KillerCount.Now);
+            var streak = Windows().Single(w => w.Title == "Lantern Killer streak");
+            (boards.Frame(BoardKind.KillerStreak).X, boards.Frame(BoardKind.KillerStreak).Y, boards.Frame(BoardKind.KillerStreak).Locked) = (300, 200, true);
+            await Task.Delay(100);
+            main.FillBoards();
+            Need(streak.PointToScreen(new Point()) == new Point(300, 200), "is somewhere else: " + streak.PointToScreen(new Point()));
+            Need((Native.GetWindowLongPtrW(new WindowInteropHelper(streak).Handle, Native.ExStyle) & Native.ExTransparent) != 0, "clicks do not go through");
+
+            main.NewKeys(main.BoardKeyRows.Children.OfType<Button>().First(), Shortcut.Parse("Ctrl+Alt+9"));
+            Need(boards.Keys.ContainsValue("Ctrl+Alt+9"), "the key is not kept");
+            main.NoKeys(main.BoardKeyRows.Children.OfType<Button>().First());
+            Need(boards.Keys.Count == 0, "the key stays");
+
+            main.BoardList.SelectedIndex = Array.IndexOf(Boards.Kinds, BoardKind.KillerWheel);
+            await main.SpinBoard(BoardKind.KillerWheel);
+            Need(boards.Data.KillerWheel.Picks.Count == 1, "nobody picked");
+            await Task.Delay(300);
+            Save(main.BoardParts, Path.Combine(folder, "overlay-wheel-picked.png"));
+
+            // every theme, for the kinds that are laid out differently
+            var all = new WrapPanel { Width = 1500, Background = new LinearGradientBrush(Color.FromRgb(58, 74, 64), Color.FromRgb(26, 36, 34), 45) };
+            foreach (var theme in BoardTheme.All)
+                foreach (var kind in new[] { BoardKind.KillerStreak, BoardKind.Broadcast, BoardKind.Countdown, BoardKind.WinLoss })
+                {
+                    var view = new BoardView { Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
+                    view.Show(kind, boards.Data, new BoardFrame { Theme = theme.Name }, DateTime.Now);
+                    all.Children.Add(view);
+                }
+            all.Measure(new Size(1500, double.PositiveInfinity));
+            all.Arrange(new Rect(all.DesiredSize));
+            all.UpdateLayout();
+            Save(all, Path.Combine(folder, "themes.png"));
+
+            foreach (var kind in Boards.Kinds) boards.Frame(kind).On = kind == BoardKind.KillerStreak;
+            async Task<double> Busy(string theme)
+            {
+                boards.Frame(BoardKind.KillerStreak).Theme = theme;
+                main.FillBoards();
+                main.ShowPage(0);
+                await Task.Delay(500);
+                using var me = System.Diagnostics.Process.GetCurrentProcess();
+                var from = me.TotalProcessorTime;
+                await Task.Delay(3000);
+                me.Refresh();
+                return (me.TotalProcessorTime - from).TotalMilliseconds / 30;
+            }
+            var (still, moves) = (await Busy("Lantern"), await Busy("Fog"));
+
+            boards.Frame(BoardKind.KillerStreak).On = false;
+            main.ShowPage(6);
+            Need(!Application.Current.Windows.OfType<BoardWindow>().Any() && !Application.Current.Windows.OfType<CrossOverlay>().Any(), "one stays");
+            main.ShowPage(0);
+            return $"all shown, counted, turned; one of them costs {still:F1}% of a processor core, one that moves {moves:F1}%";
         });
 
         await Check("quick phrases and problem report", async () =>
@@ -626,7 +734,7 @@ internal static class SelfTest
         await Check("bug report is only copied while sending is off", async () =>
         {
             main.ShowPage(1);
-            main.ShowPage(8);
+            main.ShowPage(9);
             main.TrayBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             Need(!main.Engine.Settings.SendReports && main.SendReportsBox.IsChecked == false, "sending is on");
             main.ProblemBox.Clear();

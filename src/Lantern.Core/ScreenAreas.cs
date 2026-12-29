@@ -83,9 +83,9 @@ public static class OverlayPlacement
         var margin = game.Height / 60;
         var bottom = game.Y + Area.MainMenu.Y * game.Height - 1;
         double h = game.Height * Math.Clamp(sizePercent, 3, 6) * rows / 100.0, w = h * aspect;
-        var shrink = Math.Min(1, (game.Width - 2 * margin) / w);
+        var y = game.Y + game.Height * 0.18;
+        var shrink = Math.Min(1, Math.Min((game.Width - 2 * margin) / w, (bottom - y) / h));
         (w, h) = (w * shrink, h * shrink);
-        var y = Math.Min(game.Y + game.Height * 0.18, bottom - h);
         return new PixelRect(right ? game.Right - margin - (int)w : game.X + margin, (int)y, Math.Max(1, (int)w), Math.Max(1, (int)h));
     }
 

@@ -21,6 +21,7 @@
           <ListBoxItem Content="Chat" Padding="12,9"/>
           <ListBoxItem Content="1v1" Padding="12,9"/>
           <ListBoxItem Content="Timers" Padding="12,9"/>
+          <ListBoxItem Content="Overlays" Padding="12,9"/>
           <ListBoxItem Content="Perks" Padding="12,9"/>
           <ListBoxItem Content="Servers" Padding="12,9"/>
           <ListBoxItem Content="Settings" Padding="12,9"/>
@@ -292,7 +293,7 @@
       <ScrollViewer x:Name="DuelPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
           <TextBlock Text="1v1" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Two clocks for 1v1s. Each player runs once as survivor, and the longer run wins the round. You start and stop them yourself: Lantern reads nothing from the game for this."/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Two clocks for 1v1s. Each player runs once as survivor, and the longer run wins the round. You start and stop them yourself: Lantern reads nothing from the game for this. In the second run the clock turns orange in the last half minute before the time to beat, red in the last ten seconds, and green once it is beaten."/>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <CheckBox x:Name="DuelOnBox" Content="Show the clocks over the game" Click="DuelClicked" Margin="0,0,0,12"/>
@@ -429,14 +430,19 @@
       <ScrollViewer x:Name="TimersPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
           <TextBlock Text="Timers" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Three countdowns for anything you want to keep in mind. You start them with a key: Lantern reads nothing from the game for this."/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Countdowns for anything you want to keep in mind. You start them with a key: Lantern reads nothing from the game for this."/>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <CheckBox x:Name="TimersOnBox" Content="Use the timers" Click="TimersClicked" Margin="0,0,0,12"/>
               <CheckBox x:Name="TimersSoundBox" Content="Play a short sound when a timer runs out" Click="TimersSoundClicked" Margin="0,0,0,12"/>
               <Grid x:Name="TimerRows" HorizontalAlignment="Left"/>
+              <WrapPanel Margin="0,2,0,8">
+                <ComboBox x:Name="TimerAddBox" Width="230" SelectionChanged="TimerAddPicked" Margin="0,0,10,0" AutomationProperties.Name="Timer to add"/>
+                <Button x:Name="TimerAddButton" Content="Add this timer" Click="AddTimerClicked" Margin="0,0,14,0"/>
+                <TextBlock x:Name="TimerAddNote" Style="{StaticResource Body}" VerticalAlignment="Center"/>
+              </WrapPanel>
               <TextBlock x:Name="TimerKeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,8"/>
-              <TextBlock Style="{StaticResource Body}" FontSize="13" Text="The key starts a timer, and stops it when it runs. A timer is only on the screen while it runs. While this is on, the game does not get these keys."/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Text="The key starts a timer, and stops it when it runs. A timer is only on the screen while it runs, at most six at a time. The seconds of the perks are those of their highest level in December 2026; change them when the game does. While this is on, the game does not get these keys."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
@@ -447,6 +453,62 @@
           </Border>
         </StackPanel>
       </ScrollViewer>
+
+      <!-- Overlays -->
+      <DockPanel x:Name="BoardsPage" Visibility="Collapsed">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="Overlays" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,10" Text="For streams, streaks and matches. You count with a button here or a key: Lantern reads nothing from the game for this."/>
+          <CheckBox x:Name="BoardsInGameBox" Content="Show them only while the game or Lantern is in front" Click="BoardsInGameClicked" Margin="0,0,0,12"/>
+        </StackPanel>
+        <ListBox x:Name="BoardList" DockPanel.Dock="Left" Width="184" Margin="0,0,18,12" Background="Transparent" BorderThickness="0" FontSize="14" SelectionChanged="BoardPicked" AutomationProperties.Name="Overlays">
+          <ListBox.ItemTemplate><DataTemplate>
+            <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,1,9,0" Fill="{Binding Dot}"/><TextBlock Text="{Binding Name}" Foreground="{StaticResource Ink}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <ScrollViewer x:Name="BoardScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+          <StackPanel x:Name="BoardParts">
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <DockPanel><CheckBox x:Name="BoardOnBox" DockPanel.Dock="Right" Content="On the screen" Click="BoardOnClicked"/><TextBlock x:Name="BoardTitle" Style="{StaticResource H2}" VerticalAlignment="Center"/></DockPanel>
+                <TextBlock x:Name="BoardHelp" Style="{StaticResource Body}" Margin="0,6,0,12"/>
+                <Border CornerRadius="6" Padding="16" MinHeight="110">
+                  <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3A4A40"/><GradientStop Color="#1A2422" Offset="0.55"/><GradientStop Color="#33302A" Offset="1"/></LinearGradientBrush></Border.Background>
+                  <Viewbox x:Name="BoardStage" StretchDirection="DownOnly" MaxHeight="330"/>
+                </Border>
+                <WrapPanel x:Name="BoardButtons" Margin="0,12,0,0"/>
+                <TextBlock x:Name="BoardNote" Style="{StaticResource Body}" Foreground="{StaticResource Amber}" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}"><StackPanel x:Name="BoardFields"/></Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Text="Look and place" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+                <StackPanel x:Name="BoardThemePart">
+                  <WrapPanel>
+                    <StackPanel Margin="0,0,20,10"><TextBlock Text="Theme" Style="{StaticResource Label}" Margin="0,0,0,6"/><ComboBox x:Name="BoardThemeBox" Width="150" SelectionChanged="BoardThemePicked" AutomationProperties.Name="Theme"/></StackPanel>
+                    <StackPanel Margin="0,0,20,10"><TextBlock Text="Colour" Style="{StaticResource Label}" Margin="0,0,0,6"/><StackPanel Orientation="Horizontal"><WrapPanel x:Name="BoardColours"/><TextBox x:Name="BoardColourBox" Width="90" MaxLength="7" TextChanged="BoardColourTyped" ToolTip="Like #F2A33A. Empty for the colour of the theme." AutomationProperties.Name="Colour, like #F2A33A"/></StackPanel></StackPanel>
+                  </WrapPanel>
+                  <Button Content="Use this look for all overlays" Click="BoardLookForAllClicked" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                  <StackPanel Margin="0,0,20,10" Width="220" HorizontalAlignment="Left"><TextBlock x:Name="BoardSizeText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="BoardSizeSlider" Minimum="40" Maximum="300" ValueChanged="BoardSlid"/></StackPanel>
+                </StackPanel>
+                <StackPanel Margin="0,0,20,10" Width="220" HorizontalAlignment="Left"><TextBlock x:Name="BoardOpacityText" Style="{StaticResource Label}" Margin="0,0,0,6"/><Slider x:Name="BoardOpacitySlider" Minimum="20" Maximum="100" ValueChanged="BoardSlid"/></StackPanel>
+                <StackPanel x:Name="BoardPlacePart">
+                  <CheckBox x:Name="BoardLockBox" Content="Lock it: clicks go through to the game" Click="BoardLockClicked" Margin="0,0,0,8"/>
+                  <TextBlock Style="{StaticResource Body}" FontSize="13" Text="Until it is locked, drag it with the mouse to where you want it. In OBS add a Window Capture and pick the window called Lantern with the name of the overlay."/>
+                  <Button Content="Back to its first place" Click="BoardPutBackClicked" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Text="Keys" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+                <Grid x:Name="BoardKeyRows" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="BoardKeysState" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
 
       <!-- Perks -->
       <ScrollViewer x:Name="PerksPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
@@ -650,7 +712,7 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window" when chat translation, the 1v1 clocks and the timers are off and you gave no key to the large map or a phrase.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Copies parts of the visible screen, only while the game is the window in front.<LineBreak/>Looks up the game window's title, position and whether it is in front.<LineBreak/>Draws its own see-through window on top, or none at all with "Own window" when chat translation, the 1v1 clocks and the timers are off, no overlay of the Overlays page is on, and you gave no key to the large map or a phrase.<LineBreak/>Keeps a picture of the game on this PC only when you press the key you gave to that for a Copycat run.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">

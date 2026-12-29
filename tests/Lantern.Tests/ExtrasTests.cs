@@ -34,11 +34,12 @@ public class TimersTests
         Assert.False(s.TimersOn);
         Assert.Equal(["F5", "F6", "F7"], s.Timers.Select(t => t.Keys));
         // somebody who has every F key in use already
-        s = new Settings { MapKeys = "F1", ChatKeys = "F2", SearchKeys = "F3", ReplyKeys = "F4", Timers = [new() { Keys = "F1", Seconds = 0 }, null!, new() { Keys = "F9", Name = "a\nb", Seconds = 9999 }, new(), new(), new()] }.Checked();
+        s = new Settings { MapKeys = "F1", ChatKeys = "F2", SearchKeys = "F3", ReplyKeys = "F4", Timers = [new() { Keys = "F1", Seconds = 0 }, null!, new() { Keys = "F9", Name = "a\nb", Seconds = 9999 }, new(), new() { Keys = "F9" }, new() { Keys = "alt+ctrl+9" }] }.Checked();
         var keys = s.Timers.Select(t => t.Keys).Concat([s.MapKeys, s.ChatKeys, s.SearchKeys, s.ReplyKeys, s.DuelKeys, s.DuelSwitchKeys, s.DuelClearKeys, s.DuelUndoKeys]).ToList();
-        Assert.Equal(11, keys.Distinct().Count());
-        Assert.All(keys, k => Assert.NotNull(Shortcut.Parse(k)));
-        Assert.Equal((3, 1, 600, "ab"), (s.Timers.Count, s.Timers[0].Seconds, s.Timers[1].Seconds, s.Timers[1].Name));
+        Assert.Equal((13, 13), (keys.Count, keys.Distinct().Count()));
+        Assert.Equal(["", "Ctrl+Alt+9"], s.Timers.Skip(3).Select(t => t.Keys));      // added ones get no key by themselves
+        Assert.All(keys.Where(k => k.Length > 0), k => Assert.NotNull(Shortcut.Parse(k)));
+        Assert.Equal((5, 1, 3600, "ab"), (s.Timers.Count, s.Timers[0].Seconds, s.Timers[1].Seconds, s.Timers[1].Name));
     }
 
     [Fact]
@@ -48,7 +49,7 @@ public class TimersTests
             foreach (var right in new[] { false, true })
                 foreach (var size in new[] { 3, 4, 6 })
                 {
-                    var r = OverlayPlacement.Timers(game, right, size, Timers.Count, 1.6);
+                    var r = OverlayPlacement.Timers(game, right, size, Timers.Rows, 0.8);
                     Assert.True(r.X >= game.X && r.Right <= game.Right, $"{r} in {game}");
                     foreach (var read in new[] { Area.MapName, Area.MainMenu, Area.MenuButton }) Assert.True(r.Bottom < read.On(game).Y, $"{r} in {game}");
                     foreach (var place in new[] { "TopLeft", "TopRight" }) Assert.True(OverlayPlacement.Duel(game, place, 16, 6.6).Bottom <= r.Y + 1);

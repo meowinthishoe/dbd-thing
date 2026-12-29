@@ -462,7 +462,7 @@ internal sealed class Engine : IDisposable
 
         var trying = DateTime.Now < _timersPreview;
         if (Settings.TimersOn && (_timers.Any && game?.InFront == true || trying))
-            _timersOverlay.ShowAt(OverlayPlacement.Timers(game?.Bounds ?? PrimaryScreen(), Settings.TimersRight, Settings.TimersSize, Timers.Count, TimersOverlay.Aspect));
+            _timersOverlay.ShowAt(OverlayPlacement.Timers(game?.Bounds ?? PrimaryScreen(), Settings.TimersRight, Settings.TimersSize, TimerRows, TimersOverlay.Aspect(TimerRows)));
         else if (_timersOverlay.IsVisible) _timersOverlay.Hide();
 
         if (_chatOverlay.HasLines && Settings.ChatArea.IsUsable && game?.InFront == true)
@@ -615,14 +615,23 @@ internal sealed class Engine : IDisposable
     /// <summary>One of their keys or buttons. While they are switched off nothing happens.</summary>
     public void ToggleTimer(int timer)
     {
-        if (!Settings.TimersOn) return;
+        if (!Settings.TimersOn || timer >= Settings.Timers.Count) return;
         _timers.StartOrStop(timer, Settings.Timers[timer].Seconds);
         _timersPreview = default;
         ShowTimers();
         Place(GameWindow.Find());
     }
 
+    private int TimerRows => Math.Min(Settings.Timers.Count, Timers.Rows);
+
     public TimeSpan? TimerLeft(int timer) => _timers.Left(timer);
+
+    public void RemoveTimer(int timer)
+    {
+        Settings.Timers.RemoveAt(timer);
+        _timers.Remove(timer);
+        RefreshTimers(preview: false);
+    }
     public event Action? TimersShown;
 
     /// <summary>After a change in the settings: shown for a few seconds even without the game, to try size and place.</summary>
