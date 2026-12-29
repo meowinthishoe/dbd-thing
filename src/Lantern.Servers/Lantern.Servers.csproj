@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The only part of Lantern with administrator rights. As little as possible is in it: no network, no window, no packages. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../Lantern/lantern.ico</ApplicationIcon>
+    <AssemblyTitle>Lantern: servers of Dead by Daylight</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Lantern.Core/ServerBlock.cs" />
+  </ItemGroup>
+</Project>

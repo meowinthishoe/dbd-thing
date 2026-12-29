@@ -136,6 +136,7 @@ public partial class MainWindow : Window
         HomePage.IsVisibleChanged += (_, _) => { if (HomePage.IsVisible) { ShowProfiles(); ShowNews(); } };
         DuelPage.IsVisibleChanged += (_, _) => { if (DuelPage.IsVisible) { ShowDraw(); ShowPool(); } };
         PerksPage.IsVisibleChanged += (_, _) => ShowPerks();
+        ServersPage.IsVisibleChanged += (_, _) => { if (ServersPage.IsVisible) ShowServers(); };
         MapsPage.IsVisibleChanged += (_, _) => { if (MapsPage.IsVisible) ListMaps(); };
         IsVisibleChanged += (_, _) => Away();
         StateChanged += (_, _) => { Away(); KeepSpot(); };
@@ -435,7 +436,7 @@ public partial class MainWindow : Window
     internal void ShowPage(int page)
     {
         if (Nav.SelectedIndex != page) { Nav.SelectedIndex = page; return; }
-        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, TimersPage, PerksPage, SettingsPage, SafetyPage, UpdatesPage];
+        UIElement[] pages = [HomePage, MapsPage, LobbyPage, ChatPage, DuelPage, TimersPage, PerksPage, ServersPage, SettingsPage, SafetyPage, UpdatesPage];
         if (page >= 0 && page < pages.Length) _engine.Note("page " + pages[page].GetValue(NameProperty));
         for (var i = 0; i < pages.Length; i++) pages[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -805,6 +806,7 @@ public partial class MainWindow : Window
         ShowDuel();
         ShowProfiles();
         ShowNews();
+        FillServers();
     }
 
     private string PlaceTag()
@@ -1186,7 +1188,7 @@ public partial class MainWindow : Window
         var s = _engine.Settings;
         if (s.SeenVersion != Current.ToString())
         {
-            if (_engine.HadSettings) ShowPage(9);               // updated: here is what changed
+            if (_engine.HadSettings) ShowPage(10);               // updated: here is what changed
             else OpenSetup(true);                               // new here: what is still missing
             s.SeenVersion = Current.ToString();
             _engine.Save();
@@ -1256,7 +1258,7 @@ public partial class MainWindow : Window
         finally { CheckButton.IsEnabled = true; }
     }
 
-    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(9);
+    private void ShowUpdateClicked(object sender, RoutedEventArgs e) => ShowPage(10);
 
     private async void UpdateClicked(object sender, RoutedEventArgs e)
     {

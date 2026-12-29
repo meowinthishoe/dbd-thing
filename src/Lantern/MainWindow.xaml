@@ -22,6 +22,7 @@
           <ListBoxItem Content="1v1" Padding="12,9"/>
           <ListBoxItem Content="Timers" Padding="12,9"/>
           <ListBoxItem Content="Perks" Padding="12,9"/>
+          <ListBoxItem Content="Servers" Padding="12,9"/>
           <ListBoxItem Content="Settings" Padding="12,9"/>
           <ListBoxItem Content="Safety" Padding="12,9"/>
           <ListBoxItem Content="Updates" Padding="12,9"/>
@@ -485,6 +486,51 @@
         </StackPanel>
       </ScrollViewer>
 
+      <!-- Servers -->
+      <ScrollViewer x:Name="ServersPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel>
+          <TextBlock Text="Servers" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Body}" Margin="0,0,0,18" Text="Pick the regions you want to play in. The game cannot reach the others, so it takes the nearest one you picked."/>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal"><Ellipse x:Name="ServersDot" Width="9" Height="9" Fill="{StaticResource Quiet}" Margin="0,1,10,0"/><TextBlock x:Name="ServersState" Style="{StaticResource H2}"/></StackPanel>
+              <TextBlock x:Name="ServersNote" Style="{StaticResource Body}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <ItemsControl x:Name="RegionParts"><ItemsControl.ItemTemplate><DataTemplate>
+                <StackPanel Margin="0,0,0,12">
+                  <TextBlock Text="{Binding Part}" Style="{StaticResource H2}" Margin="0,0,0,4"/>
+                  <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate><DataTemplate>
+                      <DockPanel Width="215" Margin="0,0,12,0">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Ping}" Foreground="{StaticResource Quiet}" FontSize="13" VerticalAlignment="Center"/>
+                        <CheckBox Content="{Binding Name}" IsChecked="{Binding In, Mode=TwoWay}" Click="RegionClicked"/>
+                      </DockPanel></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <CheckBox x:Name="ServersFirewallBox" Content="Also block the others in the Windows firewall" Click="ServersFirewallClicked"/>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="28,0,0,12" Text="Without it the game can still end up in another region now and then. The rules are for Dead by Daylight only."/>
+              <WrapPanel>
+                <Button x:Name="ServersApplyButton" Content="Apply" Style="{StaticResource Main}" Click="ServersApplyClicked" Margin="0,0,8,8"/>
+                <Button x:Name="ServersOffButton" Content="Allow all again" Click="ServersOffClicked" Margin="0,0,8,8"/>
+                <Button x:Name="ServersPingButton" Content="Measure the ping" Click="ServersPingClicked" Margin="0,0,8,8"/>
+                <Button x:Name="GamePlaceButton" Content="Pick the game's folder" Click="GamePlaceClicked" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <TextBlock Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0" Text="Windows asks for administrator rights for Apply and for Allow all again, because the hosts file and the firewall belong to the administrator. Close the game first. It stays that way when Lantern is closed, until you allow all again."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource CardBox}">
+            <StackPanel>
+              <TextBlock Text="Good to know" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+              <TextBlock Style="{StaticResource Body}" Text="With far away or few regions you can wait longer for a match, and a high ping makes the game worse for everybody in it. If no match starts at all, allow more regions. Friends you play with need a region in common with you. It does not work well together with a VPN. Behaviour does not say whether this is allowed."/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
       <!-- Settings -->
       <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
@@ -610,13 +656,13 @@
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="What it never does" Style="{StaticResource H2}" Margin="0,0,0,8"/>
-              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its shortcuts are reported by Windows; other keys only reach it when you type into its own window.<LineBreak/>Ask for administrator rights, start with Windows unless you switch that on, or run any program except its own update, and that only when you click.</TextBlock>
+              <TextBlock Style="{StaticResource Body}">Open the game's process, read its memory or change its files.<LineBreak/>Send or read keyboard, mouse or controller input. Its shortcuts are reported by Windows; other keys only reach it when you type into its own window.<LineBreak/>Start with Windows unless you switch that on, or run any program except its own update and its own Lantern.Servers.exe, and those only when you click.<LineBreak/>Ask for administrator rights, except on the Servers page: there Lantern.Servers.exe asks for them when you press Apply or Allow all again. It changes only Lantern's own lines in the hosts file of Windows and its own firewall rules, and ends right away.</TextBlock>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource CardBox}">
             <StackPanel>
               <TextBlock Text="Every connection since start" Style="{StaticResource H2}"/>
-              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, and for updates api.github.com and release-assets.githubusercontent.com."/>
+              <TextBlock Style="{StaticResource Body}" Margin="0,6,0,10" Text="Only these addresses are possible: generativelanguage.googleapis.com, api.anthropic.com, hens333.com, ntfy.sh while you are in a lobby, dbd.tricky.lol for the shrine, events and perks once you use those, www.ibemeowing.xyz when you send a bug report, ip-ranges.amazonaws.com and dynamodb.(region).amazonaws.com for the Servers page when you press Apply or measure the ping there, and for updates api.github.com and release-assets.githubusercontent.com."/>
               <TextBlock x:Name="NoNet" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Text="None so far."/>
               <ItemsControl x:Name="NetList"><ItemsControl.ItemTemplate><DataTemplate>
                 <TextBlock Style="{StaticResource Body}" FontSize="13" Text="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>

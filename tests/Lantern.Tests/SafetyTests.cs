@@ -72,7 +72,7 @@ public partial class SafetyTests
     {
         if (Environment.GetEnvironmentVariable("LANTERN_PROGRAM") is not { Length: > 0 } folder) return;
         var imports = new List<string>();
-        foreach (var file in new[] { "Lantern.dll", "Lantern.Core.dll" })
+        foreach (var file in new[] { "Lantern.dll", "Lantern.Core.dll", "Lantern.Servers.dll" })
         {
             using var pe = new PEReader(File.OpenRead(Path.Combine(folder, file)));
             var md = pe.GetMetadataReader();
@@ -90,7 +90,7 @@ public partial class SafetyTests
     [Fact]
     public void Only_the_known_hosts_are_reachable()
     {
-        Assert.Equal(["api.anthropic.com", "api.github.com", "dbd.tricky.lol", "generativelanguage.googleapis.com", "hens333.com", "ntfy.sh", "release-assets.githubusercontent.com", "www.ibemeowing.xyz"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["api.anthropic.com", "api.github.com", "dbd.tricky.lol", .. ServerBlock.Regions.Select(r => $"dynamodb.{r.Code}.amazonaws.com").Order(StringComparer.Ordinal), "generativelanguage.googleapis.com", "hens333.com", "ip-ranges.amazonaws.com", "ntfy.sh", "release-assets.githubusercontent.com", "www.ibemeowing.xyz"], GuardedHandler.Allowed.Keys.Order(StringComparer.Ordinal));
         // one HttpClient in the whole program, and it is the guarded one
         var clients = Sources().Where(s => s.Text.Contains("SocketsHttpHandler", StringComparison.Ordinal) || s.Text.Contains("new HttpClient(", StringComparison.Ordinal)).Select(s => s.Name);
         Assert.Equal(["Net.cs"], clients);
@@ -104,17 +104,21 @@ public partial class SafetyTests
     }
 
     [Fact]
-    public void Programs_are_never_started_except_browser_folder_and_the_checked_update()
+    public void Programs_are_never_started_except_browser_folder_the_checked_update_and_the_server_blocker()
     {
         var starts = Sources().SelectMany(s => s.Text.Split('\n').Where(l => l.Contains("Process.Start", StringComparison.Ordinal)).Select(l => (s.Name, l.Trim()))).ToList();
-        Assert.Equal(2, starts.Count);
+        Assert.Equal(["MainWindow.xaml.cs", "MainWindow.xaml.cs", "Program.cs", "ServersPage.cs"], starts.Select(s => s.Name).Order(StringComparer.Ordinal));
+        var servers = Sources().Single(s => s.Name == "ServersPage.cs").Text;
+        Assert.Single(Regex.Matches(servers, @"new ProcessStartInfo\("));
+        Assert.Contains("new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, \"Lantern.Servers.exe\"))", servers);
+        Assert.Equal(["RunServers(\"apply\", file)", "RunServers(\"off\")", "RunServers(params string[] order)"], Regex.Matches(servers, @"RunServers\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
+        Assert.Single(starts, s => s.Item2 == "using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, \"ipconfig.exe\"), \"/flushdns\") { UseShellExecute = false, CreateNoWindow = true });");
         Assert.Single(starts, s => s.Item2 == "try { Process.Start(new ProcessStartInfo(what) { UseShellExecute = true }); }");
         var window = Sources().Single(s => s.Name == "MainWindow.xaml.cs").Text;
         Assert.Equal(["Open(address)", "Open(folder)", "Open(string what)"], Regex.Matches(window, @"(?<![\w.])Open\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
         Assert.Equal(["OpenInBrowser(Updater.Page)", "OpenInBrowser(_engine.Settings.Service == \"claude\" ? \"https://platform.claude.com/settings/keys\" : \"https://aistudio.google.com/apikey\")", "OpenInBrowser(string address)"],
             Regex.Matches(window, @"OpenInBrowser\([^)]*\)").Select(m => m.Value).Order(StringComparer.Ordinal));
         Assert.Single(starts, s => s.Item2 == "Process.Start(new ProcessStartInfo(setup, \"/S /UPDATE\") { UseShellExecute = false });");
-        Assert.All(starts, s => Assert.Equal("MainWindow.xaml.cs", s.Name));
     }
 
     /// <summary>A misspelt resource only shows up when the window opens, which this test cannot do.</summary>
@@ -128,8 +132,16 @@ public partial class SafetyTests
     }
 
     [Fact]
-    public void Never_asks_for_administrator_rights()
+    public void Only_the_server_blocker_asks_for_administrator_rights()
     {
+        var manifests = Directory.GetFiles(Path.Combine(Root(), "src"), "app.manifest", SearchOption.AllDirectories).Where(f => File.ReadAllText(f).Contains("level=\"requireAdministrator\""));
+        Assert.Equal(Path.Combine(Root(), "src", "Lantern.Servers", "app.manifest"), Assert.Single(manifests));
+        // that one stays small enough to read: no network, no packages, nothing of Lantern but the list of regions
+        var project = File.ReadAllText(Path.Combine(Root(), "src", "Lantern.Servers", "Lantern.Servers.csproj"));
+        Assert.DoesNotContain("PackageReference", project);
+        Assert.DoesNotContain("ProjectReference", project);
+        Assert.Equal(["../Lantern.Core/ServerBlock.cs"], Regex.Matches(project, "Compile Include=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
+        Assert.All(new[] { "Program.cs", "ServerBlock.cs" }, f => Assert.DoesNotContain("Http", Sources().Single(s => s.Name == f).Text));
         Assert.Contains("level=\"asInvoker\" uiAccess=\"false\"", File.ReadAllText(Path.Combine(Root(), "src", "Lantern", "app.manifest")));
         Assert.Contains("RequestExecutionLevel user", File.ReadAllText(Path.Combine(Root(), "installer", "lantern.nsi")));
     }

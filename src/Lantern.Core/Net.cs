@@ -40,7 +40,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
     public const string Releases = "api.github.com";
     public const string ReleaseFiles = "release-assets.githubusercontent.com";
 
-    public static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<string, string>
+    public static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<string, string>(ServerBlock.Regions.Select(r => KeyValuePair.Create(ServerPing.Host(r.Code), "Ping of a server region")))
     {
         [Gemini] = "Translate chat (Gemini)",
         [Claude] = "Translate chat (Claude)",
@@ -48,6 +48,7 @@ public sealed class GuardedHandler(NetLog log, HttpMessageHandler inner) : Deleg
         [Relay] = "Lobby (encrypted)",
         [News] = "Shrine, events and perks",
         [Reports] = "Send a bug report",
+        [ServerPing.RangesHost] = "Addresses of the server regions",
         [Releases] = "Look for an update",
         [ReleaseFiles] = "Download an update",
     };

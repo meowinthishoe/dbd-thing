@@ -27,6 +27,11 @@ public sealed class Settings
 
     public bool SendReports { get; set; }                      // a bug report may be sent; until then it is only copied
 
+    // Servers: only what is picked on the page. What is blocked stands in the hosts file.
+    public List<string> ServersAllowed { get; set; } = [];     // codes of regions; empty for all
+    public bool ServersFirewall { get; set; } = true;
+    public string GamePlace { get; set; } = "";                // picked by the user when the game was not found
+
     // Perks, by their names
     public List<string> PerksMissing { get; set; } = [];       // the player does not have them: never rolled
     public List<string> PerksWanted { get; set; } = [];        // said when one is in the shrine
@@ -167,6 +172,8 @@ public sealed class Settings
         if (!ChatArea.IsUsable) ChatArea = default;
         SeenVersion ??= "";
         Profiles = Profile.Checked(Profiles);
+        ServersAllowed = [.. ServerBlock.Known(ServersAllowed)];
+        GamePlace ??= "";
         PerksMissing = Names(PerksMissing);
         PerksWanted = Names(PerksWanted);
         Understood = [.. (Understood ?? []).Where(Languages.Contains).Distinct()];

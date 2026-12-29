@@ -85,7 +85,7 @@ internal static class SelfTest
             var sent = Shot.Take(new PixelRect(0, 0, 520, 200)) ?? throw new InvalidOperationException("no picture of the screen");
             main.ShowPicture(sent, ChatNotes.Picture("Gemini", 0, 0));
             Need(main.PictureCard.IsVisible && main.PictureView.Source is not null, "last picture sent");
-            string[] names = ["home", "maps", "lobby", "chat", "1v1", "timers", "perks", "settings", "safety", "updates"];
+            string[] names = ["home", "maps", "lobby", "chat", "1v1", "timers", "perks", "servers", "settings", "safety", "updates"];
             main.LookBox.IsExpanded = true;
             for (var i = 0; i < names.Length; i++)
             {
@@ -181,7 +181,7 @@ internal static class SelfTest
                 (name.Text, realm.Text, banner.Visibility) = ("KOHLETURM", "DAS ANWESEN", Visibility.Visible);
                 await Until(() => engine.RecentLines.Any(l => NameText.Key(l) == "KOHLETURM"), 15, "not read: " + string.Join(" | ", engine.RecentLines));
                 Need(engine.CurrentMap is null, "known without being taught");
-                main.ShowPage(7);
+                main.ShowPage(8);
                 Need(main.ReadList.Items.Cast<string>().Any(l => NameText.Key(l) == "KOHLETURM"), "not offered");
                 main.Teach("Kohleturm", "coal-tower");
                 main.Teach("Bereit", TaughtWord.Button);
@@ -626,7 +626,7 @@ internal static class SelfTest
         await Check("bug report is only copied while sending is off", async () =>
         {
             main.ShowPage(1);
-            main.ShowPage(7);
+            main.ShowPage(8);
             main.TrayBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             Need(!main.Engine.Settings.SendReports && main.SendReportsBox.IsChecked == false, "sending is on");
             main.ProblemBox.Clear();
